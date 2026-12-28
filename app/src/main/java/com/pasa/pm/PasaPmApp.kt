@@ -2,6 +2,7 @@ package com.pasa.pm
 
 import android.app.Application
 import com.pasa.pm.data.AppDatabase
+import com.pasa.pm.data.AutoBackupStore
 import com.pasa.pm.data.PmRepository
 import com.pasa.pm.data.SettingsStore
 
@@ -13,7 +14,14 @@ class PasaPmApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        repository = PmRepository(AppDatabase.create(this).pmDao())
+        val db = AppDatabase.create(this)
+        repository = PmRepository(
+            dao = db.pmDao(),
+            autoBackup = AutoBackupStore(filesDir),
+            checkpoint = {
+                db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").close()
+            },
+        )
         settings = SettingsStore(this)
     }
 }

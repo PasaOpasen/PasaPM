@@ -5,12 +5,14 @@ import com.pasa.pm.domain.EstimateResult
 import com.pasa.pm.domain.HiringStatus
 import com.pasa.pm.domain.HistoryEntry
 import com.pasa.pm.domain.HistoryKind
+import com.pasa.pm.domain.PmException
 import com.pasa.pm.domain.PmTracker
 import com.pasa.pm.domain.RequestSource
 import com.pasa.pm.domain.ResourceProject
 import com.pasa.pm.domain.Team
 import com.pasa.pm.domain.TeamEstimate
 import com.pasa.pm.domain.TeamEstimateStatus
+import com.pasa.pm.domain.TrackerBackup
 import com.pasa.pm.domain.TrackerSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -19,19 +21,37 @@ import kotlinx.coroutines.withContext
 
 class PmRepository(
     private val dao: PmDao,
+    private val autoBackup: AutoBackupStore,
+    private val checkpoint: () -> Unit = {},
 ) {
     private val mutex = Mutex()
     private val tracker = PmTracker()
     private var loaded = false
+    var recoveredFromAutoBackup: Boolean = false
+        private set
 
     suspend fun load() = mutex.withLock {
         if (loaded) return
+        recoveredFromAutoBackup = false
         withContext(Dispatchers.IO) {
-            val snapshot = readSnapshot()
-            if (snapshot != null) {
-                tracker.restore(snapshot)
-            } else {
-                tracker.seedDefaultTeams()
+            val disk = readDisk()
+            when (disk) {
+                DiskRead.Failed -> {
+                    val recovered = autoBackup.readLatest()
+                        ?: throw PmException("Не удалось прочитать сохранённые данные.")
+                    tracker.restore(recovered)
+                    recoveredFromAutoBackup = true
+                }
+                DiskRead.Empty -> {
+                    val recovered = autoBackup.readLatest()
+                    if (recovered != null && TrackerBackup.hasUserData(recovered)) {
+                        tracker.restore(recovered)
+                        recoveredFromAutoBackup = true
+                    } else {
+                        tracker.seedDefaultTeams()
+                    }
+                }
+                is DiskRead.Ready -> tracker.restore(disk.snapshot)
             }
         }
         persistLocked()
@@ -39,6 +59,31 @@ class PmRepository(
     }
 
     suspend fun snapshot(): TrackerSnapshot = mutex.withLock { tracker.snapshot() }
+
+    suspend fun exportBackup(): String = mutex.withLock {
+        ensureLoaded()
+        checkpointQuietly()
+        TrackerBackup.encode(tracker.snapshot())
+    }
+
+    suspend fun restoreBackup(text: String): TrackerSnapshot = mutex.withLock {
+        ensureLoaded()
+        val decoded = try {
+            TrackerBackup.decode(text)
+        } catch (error: Exception) {
+            throw if (error is PmException) error else PmException("Файл копии повреждён.")
+        }
+        val previous = tracker.snapshot()
+        try {
+            tracker.restore(decoded)
+            persistLocked()
+        } catch (error: Exception) {
+            tracker.restore(previous)
+            persistLocked()
+            throw PmException("Восстановление оборвалось, текущие данные оставлены.")
+        }
+        tracker.snapshot()
+    }
 
     suspend fun applyAutomatic(now: Long): TrackerSnapshot = mutate {
         tracker.applyAutomatic(now)
@@ -151,9 +196,14 @@ class PmRepository(
     suspend fun deleteCandidate(id: Long): TrackerSnapshot = mutate { tracker.deleteCandidate(id) }
 
     private suspend fun mutate(block: () -> Unit): TrackerSnapshot = mutex.withLock {
+        ensureLoaded()
         block()
         persistLocked()
         tracker.snapshot()
+    }
+
+    private fun ensureLoaded() {
+        if (!loaded) throw PmException("Данные ещё не загружены.")
     }
 
     private suspend fun persistLocked() {
@@ -206,21 +256,41 @@ class PmRepository(
                     MetaEntity("nextEstimateId", snapshot.nextEstimateId.toString()),
                     MetaEntity("nextCandidateId", snapshot.nextCandidateId.toString()),
                     MetaEntity("nextHistoryId", snapshot.nextHistoryId.toString()),
+                    MetaEntity("schema", "1"),
                 ),
             )
+            runCatching { autoBackup.write(snapshot) }
+            checkpointQuietly()
         }
     }
 
-    private suspend fun readSnapshot(): TrackerSnapshot? {
+    private suspend fun readDisk(): DiskRead {
+        return try {
+            val counts = listOf(
+                dao.teamCount(),
+                dao.projectCount(),
+                dao.estimateCount(),
+                dao.candidateCount(),
+                dao.historyCount(),
+                dao.metaCount(),
+            )
+            if (counts.all { it == 0 }) {
+                DiskRead.Empty
+            } else {
+                DiskRead.Ready(readSnapshot())
+            }
+        } catch (_: Exception) {
+            DiskRead.Failed
+        }
+    }
+
+    private suspend fun readSnapshot(): TrackerSnapshot {
         val teams = dao.teams()
         val projects = dao.projects()
         val estimates = dao.estimates()
         val candidates = dao.candidates()
         val history = dao.history()
         val meta = dao.meta().associate { it.key to it.value }
-        if (teams.isEmpty() && projects.isEmpty() && candidates.isEmpty() && meta.isEmpty()) {
-            return null
-        }
         val estimatesByProject = estimates.groupBy { it.projectId }
         return TrackerSnapshot(
             teams = teams.map { Team(it.id, it.name) },
@@ -283,5 +353,15 @@ class PmRepository(
             nextCandidateId = meta["nextCandidateId"]?.toLongOrNull() ?: ((candidates.maxOfOrNull { it.id } ?: 0L) + 1),
             nextHistoryId = meta["nextHistoryId"]?.toLongOrNull() ?: ((history.maxOfOrNull { it.id } ?: 0L) + 1),
         )
+    }
+
+    private fun checkpointQuietly() {
+        runCatching { checkpoint() }
+    }
+
+    private sealed class DiskRead {
+        data object Empty : DiskRead()
+        data object Failed : DiskRead()
+        data class Ready(val snapshot: TrackerSnapshot) : DiskRead()
     }
 }

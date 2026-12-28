@@ -15,14 +15,17 @@ import androidx.room.RoomDatabase
         MetaEntity::class,
     ],
     version = 1,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun pmDao(): PmDao
 
     companion object {
+        const val NAME = "pasa_pm.db"
+
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "pasa_pm.db")
+            Room.databaseBuilder(context, AppDatabase::class.java, NAME)
+                .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
                 .build()
     }
 }

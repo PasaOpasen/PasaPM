@@ -49,6 +49,10 @@ android {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 android.applicationVariants.configureEach {
     outputs.configureEach {
         (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl)

@@ -8,13 +8,13 @@ class SettingsStore(context: Context) {
     fun introSeenText(): String = prefs.getString(KEY_INTRO, "").orEmpty()
 
     fun setIntroSeenText(text: String) {
-        prefs.edit().putString(KEY_INTRO, text).apply()
+        prefs.edit().putString(KEY_INTRO, text).commit()
     }
 
     fun lastVersionCode(): Int = prefs.getInt(KEY_VERSION, 0)
 
     fun setLastVersionCode(code: Int) {
-        prefs.edit().putInt(KEY_VERSION, code).apply()
+        prefs.edit().putInt(KEY_VERSION, code).commit()
     }
 
     companion object {

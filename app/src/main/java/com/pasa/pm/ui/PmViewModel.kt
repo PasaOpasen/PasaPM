@@ -21,6 +21,7 @@ data class PmUiState(
     val loading: Boolean = true,
     val snapshot: TrackerSnapshot? = null,
     val message: String? = null,
+    val recoveredFromAutoBackup: Boolean = false,
 )
 
 class PmViewModel(
@@ -35,7 +36,16 @@ class PmViewModel(
                 repository.load()
                 repository.applyAutomatic(System.currentTimeMillis())
             }.onSuccess { snapshot ->
-                _state.value = PmUiState(loading = false, snapshot = snapshot)
+                _state.value = PmUiState(
+                    loading = false,
+                    snapshot = snapshot,
+                    recoveredFromAutoBackup = repository.recoveredFromAutoBackup,
+                    message = if (repository.recoveredFromAutoBackup) {
+                        "База не прочиталась, данные подняты из внутренней копии."
+                    } else {
+                        null
+                    },
+                )
             }.onFailure { error ->
                 _state.value = PmUiState(loading = false, message = error.message)
             }
@@ -142,6 +152,18 @@ class PmViewModel(
         runAction { repository.markPlatformSynced(id, synced, now()) }
 
     fun deleteCandidate(id: Long) = runAction { repository.deleteCandidate(id) }
+
+    fun exportBackup(onReady: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { repository.exportBackup() }
+                .onSuccess(onReady)
+                .onFailure { error ->
+                    _state.value = _state.value.copy(message = error.message ?: "Не удалось сохранить копию.")
+                }
+        }
+    }
+
+    fun restoreBackup(text: String) = runAction { repository.restoreBackup(text) }
 
     private fun now(): Long = System.currentTimeMillis()
 

@@ -26,6 +26,24 @@ interface PmDao {
     @Query("SELECT * FROM meta")
     suspend fun meta(): List<MetaEntity>
 
+    @Query("SELECT COUNT(*) FROM teams")
+    suspend fun teamCount(): Int
+
+    @Query("SELECT COUNT(*) FROM projects")
+    suspend fun projectCount(): Int
+
+    @Query("SELECT COUNT(*) FROM estimates")
+    suspend fun estimateCount(): Int
+
+    @Query("SELECT COUNT(*) FROM candidates")
+    suspend fun candidateCount(): Int
+
+    @Query("SELECT COUNT(*) FROM history")
+    suspend fun historyCount(): Int
+
+    @Query("SELECT COUNT(*) FROM meta")
+    suspend fun metaCount(): Int
+
     @Query("DELETE FROM teams")
     suspend fun clearTeams()
 

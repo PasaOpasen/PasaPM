@@ -1,6 +1,8 @@
 package com.pasa.pm.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -100,7 +102,36 @@ fun PasaPmRoot(
     var showIntro by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showChangelog by remember { mutableStateOf(false) }
+    var pendingRestore by remember { mutableStateOf<String?>(null) }
+    var pendingBackupText by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
+    val saveBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val text = pendingBackupText
+        pendingBackupText = null
+        if (uri == null || text == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(text.toByteArray(Charsets.UTF_8))
+            } ?: error("Не удалось записать файл.")
+        }
+    }
+    val openBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                stream.readBytes().toString(Charsets.UTF_8)
+            }
+        }.getOrNull()
+        if (text.isNullOrBlank()) {
+            pendingRestore = ""
+        } else {
+            pendingRestore = text
+        }
+    }
     val introText = remember { runCatching { AppDocs.read(context, "INTRO.md") }.getOrDefault("") }
     val guideText = remember { runCatching { AppDocs.read(context, "GUIDE.md") }.getOrDefault("") }
     val changelogText = remember { runCatching { AppDocs.read(context, "CHANGELOG.md") }.getOrDefault("") }
@@ -252,6 +283,15 @@ fun PasaPmRoot(
                     padding = padding,
                     onGuide = { showGuide = true },
                     onChangelog = { showChangelog = true },
+                    onSaveBackup = {
+                        viewModel.exportBackup { text ->
+                            pendingBackupText = text
+                            saveBackupLauncher.launch("PasaPM-backup.json")
+                        }
+                    },
+                    onRestoreBackup = {
+                        openBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*"))
+                    },
                 )
             }
         }
@@ -273,6 +313,24 @@ fun PasaPmRoot(
     }
     if (showChangelog) {
         DocDialog("Список изменений", changelogText, "Закрыть") { showChangelog = false }
+    }
+    pendingRestore?.let { text ->
+        ConfirmDialog(
+            title = "Восстановить копию?",
+            text = if (text.isBlank()) {
+                "Файл не прочитался. Текущие данные не изменятся."
+            } else {
+                "Текущие проекты, кандидаты, команды и история будут заменены данными из файла."
+            },
+            confirmLabel = if (text.isBlank()) "Понятно" else "Восстановить",
+            onDismiss = { pendingRestore = null },
+            onConfirm = {
+                if (text.isNotBlank()) {
+                    viewModel.restoreBackup(text)
+                }
+                pendingRestore = null
+            },
+        )
     }
 }
 
@@ -769,6 +827,8 @@ private fun SettingsScreen(
     padding: PaddingValues,
     onGuide: () -> Unit,
     onChangelog: () -> Unit,
+    onSaveBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -778,7 +838,9 @@ private fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text("Pasa PM ${BuildConfig.VERSION_NAME}")
-        Text("Данные хранятся на этом устройстве.")
+        Text("Данные хранятся на этом устройстве и остаются после обновления приложения.")
+        Button(onClick = onSaveBackup) { Text("Сохранить копию базы") }
+        Button(onClick = onRestoreBackup) { Text("Восстановить копию базы") }
         Button(onClick = onGuide) { Text("Руководство") }
         Button(onClick = onChangelog) { Text("Список изменений") }
     }
@@ -1136,6 +1198,7 @@ private fun TextPromptDialog(
 private fun ConfirmDialog(
     title: String,
     text: String,
+    confirmLabel: String = "Удалить",
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -1143,7 +1206,7 @@ private fun ConfirmDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(text) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("Удалить") } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
 }
