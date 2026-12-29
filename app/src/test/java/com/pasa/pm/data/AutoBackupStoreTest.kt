@@ -1,7 +1,6 @@
 package com.pasa.pm.data
 
 import com.pasa.pm.domain.PmTracker
-import com.pasa.pm.domain.RequestSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
@@ -17,7 +16,7 @@ class AutoBackupStoreTest {
         val store = AutoBackupStore(folder.root)
         val tracker = PmTracker()
         tracker.seedDefaultTeams()
-        tracker.addProject("777", "Шлюз", RequestSource.EXCEL, "выгрузка", now = 1)
+        tracker.addProject("777", now = 1)
         store.write(tracker.snapshot())
 
         val restored = store.readLatest()
@@ -30,9 +29,9 @@ class AutoBackupStoreTest {
     fun previousCopyIsUsedIfCurrentIsBroken() {
         val store = AutoBackupStore(folder.root)
         val tracker = PmTracker()
-        tracker.addProject("1", "Первый", RequestSource.EMAIL, "", now = 1)
+        tracker.addProject("1", now = 1)
         store.write(tracker.snapshot())
-        tracker.addProject("2", "Второй", RequestSource.EMAIL, "", now = 2)
+        tracker.addProject("2", now = 2)
         store.write(tracker.snapshot())
         folder.root.resolve(AutoBackupStore.CURRENT).writeText("сломано")
 

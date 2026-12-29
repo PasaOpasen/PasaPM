@@ -17,6 +17,8 @@ data class ProjectEntity(
     val source: String,
     val sourceRef: String,
     val createdAt: Long,
+    val comment: String = "",
+    val deadlineAt: Long? = null,
 )
 
 @Entity(tableName = "estimates")
@@ -32,6 +34,7 @@ data class EstimateEntity(
     val people: Double?,
     val comment: String,
     val previousOpenStatus: String,
+    val requestSentAt: Long? = null,
 )
 
 @Entity(tableName = "candidates")
@@ -48,6 +51,14 @@ data class CandidateEntity(
     val rejectReason: String,
     val platformSynced: Boolean,
     val notes: String,
+    val grade: String = "MIDDLE",
+    val interview1Interviewer: String = "",
+    val interview1Team: String = "",
+    val interview2Interviewer: String = "",
+    val interview2Team: String = "",
+    val interview1Feedback: String = "",
+    val interview2Feedback: String = "",
+    val rejectedAt: Long? = null,
 )
 
 @Entity(tableName = "history")

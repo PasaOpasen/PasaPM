@@ -42,7 +42,9 @@ class PmTracker {
         history.clear()
         snapshot.teams.forEach { teams[it.id] = it }
         snapshot.projects.forEach { projects[it.id] = it }
-        snapshot.candidates.forEach { candidates[it.id] = it }
+        snapshot.candidates.forEach { candidate ->
+            candidates[candidate.id] = candidate.copy(status = HiringStatus.parse(candidate.status.name))
+        }
         history.addAll(snapshot.history)
         nextTeamId = snapshot.nextTeamId
         nextProjectId = snapshot.nextProjectId
@@ -109,52 +111,54 @@ class PmTracker {
 
     fun addProject(
         number: String,
-        name: String,
-        source: RequestSource,
-        sourceRef: String,
         now: Long,
+        comment: String = "",
+        deadlineAt: Long? = null,
+        teamIds: List<Long> = emptyList(),
+        name: String = "",
+        source: RequestSource = RequestSource.EMAIL,
+        sourceRef: String = "",
     ): ResourceProject {
         val trimmedNumber = number.trim()
-        val trimmedName = name.trim()
         if (trimmedNumber.isEmpty()) throw PmException("Укажите номер проекта.")
-        if (trimmedName.isEmpty()) throw PmException("Укажите название проекта.")
         if (projects.values.any { it.number.equals(trimmedNumber, ignoreCase = true) }) {
             throw PmException("Проект с таким номером уже есть.")
         }
         val project = ResourceProject(
             id = nextProjectId++,
             number = trimmedNumber,
-            name = trimmedName,
+            name = name.trim(),
             source = source,
             sourceRef = sourceRef.trim(),
             createdAt = now,
+            comment = comment.trim(),
+            deadlineAt = deadlineAt,
         )
         projects[project.id] = project
-        addHistory(HistoryKind.PROJECT, project.id, now, "Создан проект ${project.number} «${project.name}».")
-        return project
+        addHistory(HistoryKind.PROJECT, project.id, now, "Создан проект ${project.number}.")
+        teamIds.distinct().forEach { teamId ->
+            addTeamToProject(project.id, teamId, deadlineAt, now)
+        }
+        return project(project.id)
     }
 
     fun updateProject(
         id: Long,
         number: String,
-        name: String,
-        source: RequestSource,
-        sourceRef: String,
+        comment: String,
+        deadlineAt: Long?,
         now: Long,
     ): ResourceProject {
         val current = project(id)
         val trimmedNumber = number.trim()
-        val trimmedName = name.trim()
         if (trimmedNumber.isEmpty()) throw PmException("Укажите номер проекта.")
-        if (trimmedName.isEmpty()) throw PmException("Укажите название проекта.")
         if (projects.values.any { it.id != id && it.number.equals(trimmedNumber, ignoreCase = true) }) {
             throw PmException("Проект с таким номером уже есть.")
         }
         val updated = current.copy(
             number = trimmedNumber,
-            name = trimmedName,
-            source = source,
-            sourceRef = sourceRef.trim(),
+            comment = comment.trim(),
+            deadlineAt = deadlineAt,
         )
         projects[id] = updated
         addHistory(HistoryKind.PROJECT, id, now, "Обновлены данные проекта.")
@@ -179,6 +183,7 @@ class PmTracker {
             teamName = team.name,
             status = TeamEstimateStatus.REQUEST_SENT,
             deadlineAt = deadlineAt,
+            requestSentAt = now,
         )
         val updated = ResplanRules.applyDeadlines(
             project.copy(estimates = project.estimates + estimate),
@@ -248,10 +253,8 @@ class PmTracker {
 
     fun addCandidate(
         fullName: String,
-        vacancy: String,
-        resumeReceivedAt: Long,
-        teamLead: String,
-        platformUrl: String,
+        grade: CandidateGrade,
+        addedAt: Long,
         notes: String,
         now: Long,
     ): Candidate {
@@ -260,12 +263,10 @@ class PmTracker {
         val candidate = Candidate(
             id = nextCandidateId++,
             fullName = name,
-            vacancy = vacancy.trim(),
-            resumeReceivedAt = resumeReceivedAt,
-            teamLead = teamLead.trim(),
-            platformUrl = platformUrl.trim(),
+            resumeReceivedAt = addedAt,
             notes = notes.trim(),
-            status = HiringStatus.NEW_ON_PLATFORM,
+            grade = grade,
+            status = HiringStatus.NEW,
             platformSynced = false,
         )
         candidates[candidate.id] = candidate
@@ -281,13 +282,15 @@ class PmTracker {
     fun updateCandidateProfile(
         id: Long,
         fullName: String,
-        vacancy: String,
-        resumeReceivedAt: Long,
-        teamLead: String,
-        platformUrl: String,
+        grade: CandidateGrade,
+        addedAt: Long,
+        notes: String,
         interview1At: Long?,
         interview2At: Long?,
-        notes: String,
+        interview1Interviewer: String,
+        interview1Team: String,
+        interview2Interviewer: String,
+        interview2Team: String,
         now: Long,
     ): Candidate {
         val current = candidate(id)
@@ -295,13 +298,16 @@ class PmTracker {
         if (name.isEmpty()) throw PmException("Укажите ФИО кандидата.")
         val updated = current.copy(
             fullName = name,
-            vacancy = vacancy.trim(),
-            resumeReceivedAt = resumeReceivedAt,
-            teamLead = teamLead.trim(),
-            platformUrl = platformUrl.trim(),
+            grade = grade,
+            resumeReceivedAt = addedAt,
+            notes = notes.trim(),
             interview1At = interview1At,
             interview2At = interview2At,
-            notes = notes.trim(),
+            interview1Interviewer = interview1Interviewer.trim(),
+            interview1Team = interview1Team.trim(),
+            interview2Interviewer = interview2Interviewer.trim(),
+            interview2Team = interview2Team.trim(),
+            platformSynced = false,
         )
         candidates[id] = updated
         addHistory(HistoryKind.CANDIDATE, id, now, "Обновлены данные кандидата.")
@@ -314,30 +320,55 @@ class PmTracker {
         rejectReason: String,
         interview1At: Long?,
         interview2At: Long?,
-        platformSynced: Boolean,
+        interview1Interviewer: String = "",
+        interview1Team: String = "",
+        interview2Interviewer: String = "",
+        interview2Team: String = "",
+        feedback: String = "",
         now: Long,
         automatic: Boolean = false,
     ): Candidate {
         val current = candidate(id)
         val nextInterview1 = interview1At ?: current.interview1At
         val nextInterview2 = interview2At ?: current.interview2At
+        val nextInterviewer1 = interview1Interviewer.trim().ifBlank { current.interview1Interviewer }
+        val nextTeam1 = interview1Team.trim().ifBlank { current.interview1Team }
+        val nextInterviewer2 = interview2Interviewer.trim().ifBlank { current.interview2Interviewer }
+        val nextTeam2 = interview2Team.trim().ifBlank { current.interview2Team }
         HiringRules.validateTransition(
             from = current.status,
             to = status,
             rejectReason = rejectReason,
             interview1At = nextInterview1,
             interview2At = nextInterview2,
+            interview1Interviewer = nextInterviewer1,
+            interview1Team = nextTeam1,
+            interview2Interviewer = nextInterviewer2,
+            interview2Team = nextTeam2,
+            feedback = feedback,
             automatic = automatic,
         )
-        if (!automatic && !platformSynced) {
-            throw PmException("Отметьте, что статус обновлён на платформе найма.")
-        }
         val updated = current.copy(
             status = status,
             rejectReason = if (status.requiresReason) rejectReason.trim() else current.rejectReason,
             interview1At = nextInterview1,
             interview2At = nextInterview2,
-            platformSynced = platformSynced,
+            interview1Interviewer = nextInterviewer1,
+            interview1Team = nextTeam1,
+            interview2Interviewer = nextInterviewer2,
+            interview2Team = nextTeam2,
+            interview1Feedback = if (current.status == HiringStatus.WAITING_FEEDBACK_1 && feedback.isNotBlank()) {
+                feedback.trim()
+            } else {
+                current.interview1Feedback
+            },
+            interview2Feedback = if (current.status == HiringStatus.WAITING_FEEDBACK_2 && feedback.isNotBlank()) {
+                feedback.trim()
+            } else {
+                current.interview2Feedback
+            },
+            rejectedAt = if (status == HiringStatus.REJECTED) now else current.rejectedAt,
+            platformSynced = false,
         )
         candidates[id] = updated
         val prefix = if (automatic) "Автоматически: " else ""
@@ -411,7 +442,7 @@ class PmTracker {
             BottleneckItem(
                 kind = HistoryKind.PROJECT,
                 entityId = project.id,
-                title = "${project.number} · ${project.name}",
+                title = project.number,
                 subtitle = project.overallStatus.label,
                 reason = reason,
             )
@@ -428,6 +459,10 @@ class PmTracker {
         }
         return projectItems + candidateItems
     }
+
+    fun urgentResplans(now: Long): List<UrgentItem> = UrgentRules.resplanItems(projects(), now)
+
+    fun urgentHiring(): List<UrgentItem> = UrgentRules.hiringItems(candidates())
 
     private fun addHistory(
         kind: HistoryKind,

@@ -40,6 +40,8 @@ object TrackerBackup {
                     source = enumValue(obj.string("source")),
                     sourceRef = obj.string("sourceRef"),
                     createdAt = obj.long("createdAt"),
+                    comment = obj.stringOrDefault("comment", ""),
+                    deadlineAt = obj.longOrNull("deadlineAt"),
                     estimates = obj.array("estimates").map { estimateItem ->
                         val estimate = estimateItem.asObject("оценка")
                         TeamEstimate(
@@ -58,6 +60,7 @@ object TrackerBackup {
                                 )
                             },
                             previousOpenStatus = enumValue(estimate.string("previousOpenStatus")),
+                            requestSentAt = estimate.longOrNull("requestSentAt"),
                         )
                     },
                 )
@@ -67,16 +70,24 @@ object TrackerBackup {
                 Candidate(
                     id = obj.long("id"),
                     fullName = obj.string("fullName"),
-                    vacancy = obj.string("vacancy"),
+                    vacancy = obj.stringOrDefault("vacancy", ""),
                     resumeReceivedAt = obj.long("resumeReceivedAt"),
-                    teamLead = obj.string("teamLead"),
-                    platformUrl = obj.string("platformUrl"),
+                    teamLead = obj.stringOrDefault("teamLead", ""),
+                    platformUrl = obj.stringOrDefault("platformUrl", ""),
                     interview1At = obj.longOrNull("interview1At"),
                     interview2At = obj.longOrNull("interview2At"),
-                    status = enumValue(obj.string("status")),
+                    status = HiringStatus.parse(obj.string("status")),
                     rejectReason = obj.string("rejectReason"),
                     platformSynced = obj.bool("platformSynced"),
                     notes = obj.string("notes"),
+                    grade = CandidateGrade.parse(obj.stringOrDefault("grade", "MIDDLE")),
+                    interview1Interviewer = obj.stringOrDefault("interview1Interviewer", ""),
+                    interview1Team = obj.stringOrDefault("interview1Team", ""),
+                    interview2Interviewer = obj.stringOrDefault("interview2Interviewer", ""),
+                    interview2Team = obj.stringOrDefault("interview2Team", ""),
+                    interview1Feedback = obj.stringOrDefault("interview1Feedback", ""),
+                    interview2Feedback = obj.stringOrDefault("interview2Feedback", ""),
+                    rejectedAt = obj.longOrNull("rejectedAt"),
                 )
             },
             history = root.array("history").map { item ->
@@ -121,6 +132,8 @@ object TrackerBackup {
                 append("\"source\":").append(quote(project.source.name)).append(",")
                 append("\"sourceRef\":").append(quote(project.sourceRef)).append(",")
                 append("\"createdAt\":").append(project.createdAt).append(",")
+                append("\"comment\":").append(quote(project.comment)).append(",")
+                append("\"deadlineAt\":").append(project.deadlineAt ?: "null").append(",")
                 append("\"estimates\":")
                 append(
                     project.estimates.joinToString(prefix = "[", postfix = "]") { estimate ->
@@ -132,6 +145,7 @@ object TrackerBackup {
                             append("\"teamName\":").append(quote(estimate.teamName)).append(",")
                             append("\"status\":").append(quote(estimate.status.name)).append(",")
                             append("\"deadlineAt\":").append(estimate.deadlineAt ?: "null").append(",")
+                            append("\"requestSentAt\":").append(estimate.requestSentAt ?: "null").append(",")
                             append("\"previousOpenStatus\":").append(quote(estimate.previousOpenStatus.name)).append(",")
                             append("\"result\":")
                             val result = estimate.result
@@ -169,7 +183,15 @@ object TrackerBackup {
                 append("\"status\":").append(quote(candidate.status.name)).append(",")
                 append("\"rejectReason\":").append(quote(candidate.rejectReason)).append(",")
                 append("\"platformSynced\":").append(candidate.platformSynced).append(",")
-                append("\"notes\":").append(quote(candidate.notes))
+                append("\"notes\":").append(quote(candidate.notes)).append(",")
+                append("\"grade\":").append(quote(candidate.grade.name)).append(",")
+                append("\"interview1Interviewer\":").append(quote(candidate.interview1Interviewer)).append(",")
+                append("\"interview1Team\":").append(quote(candidate.interview1Team)).append(",")
+                append("\"interview2Interviewer\":").append(quote(candidate.interview2Interviewer)).append(",")
+                append("\"interview2Team\":").append(quote(candidate.interview2Team)).append(",")
+                append("\"interview1Feedback\":").append(quote(candidate.interview1Feedback)).append(",")
+                append("\"interview2Feedback\":").append(quote(candidate.interview2Feedback)).append(",")
+                append("\"rejectedAt\":").append(candidate.rejectedAt ?: "null")
                 append("}")
             }
         }
@@ -225,6 +247,14 @@ internal sealed class JsonValue {
 
 internal fun JsonValue.Obj.string(key: String): String {
     return when (val value = fields[key] ?: throw PmException("В копии нет поля «$key».")) {
+        is JsonValue.Str -> value.value
+        else -> throw PmException("Поле «$key» должно быть текстом.")
+    }
+}
+
+internal fun JsonValue.Obj.stringOrDefault(key: String, default: String): String {
+    return when (val value = fields[key] ?: return default) {
+        JsonValue.Null -> default
         is JsonValue.Str -> value.value
         else -> throw PmException("Поле «$key» должно быть текстом.")
     }

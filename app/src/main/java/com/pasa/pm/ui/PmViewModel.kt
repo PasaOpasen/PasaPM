@@ -4,10 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.pasa.pm.data.PmRepository
+import com.pasa.pm.domain.CandidateGrade
 import com.pasa.pm.domain.EstimateResult
 import com.pasa.pm.domain.HiringStatus
 import com.pasa.pm.domain.PmException
-import com.pasa.pm.domain.RequestSource
 import com.pasa.pm.domain.TeamEstimateStatus
 import com.pasa.pm.domain.TrackerSnapshot
 import kotlinx.coroutines.delay
@@ -72,11 +72,11 @@ class PmViewModel(
 
     fun deleteTeam(id: Long) = runAction { repository.deleteTeam(id) }
 
-    fun addProject(number: String, name: String, source: RequestSource, sourceRef: String) =
-        runAction { repository.addProject(number, name, source, sourceRef, now()) }
+    fun addProject(number: String, comment: String, deadlineAt: Long?, teamIds: List<Long>) =
+        runAction { repository.addProject(number, comment, deadlineAt, teamIds, now()) }
 
-    fun updateProject(id: Long, number: String, name: String, source: RequestSource, sourceRef: String) =
-        runAction { repository.updateProject(id, number, name, source, sourceRef, now()) }
+    fun updateProject(id: Long, number: String, comment: String, deadlineAt: Long?) =
+        runAction { repository.updateProject(id, number, comment, deadlineAt, now()) }
 
     fun deleteProject(id: Long) = runAction { repository.deleteProject(id) }
 
@@ -95,36 +95,38 @@ class PmViewModel(
 
     fun addCandidate(
         fullName: String,
-        vacancy: String,
-        resumeReceivedAt: Long,
-        teamLead: String,
-        platformUrl: String,
+        grade: CandidateGrade,
+        addedAt: Long,
         notes: String,
     ) = runAction {
-        repository.addCandidate(fullName, vacancy, resumeReceivedAt, teamLead, platformUrl, notes, now())
+        repository.addCandidate(fullName, grade, addedAt, notes, now())
     }
 
     fun updateCandidateProfile(
         id: Long,
         fullName: String,
-        vacancy: String,
-        resumeReceivedAt: Long,
-        teamLead: String,
-        platformUrl: String,
+        grade: CandidateGrade,
+        addedAt: Long,
+        notes: String,
         interview1At: Long?,
         interview2At: Long?,
-        notes: String,
+        interview1Interviewer: String,
+        interview1Team: String,
+        interview2Interviewer: String,
+        interview2Team: String,
     ) = runAction {
         repository.updateCandidateProfile(
             id,
             fullName,
-            vacancy,
-            resumeReceivedAt,
-            teamLead,
-            platformUrl,
+            grade,
+            addedAt,
+            notes,
             interview1At,
             interview2At,
-            notes,
+            interview1Interviewer,
+            interview1Team,
+            interview2Interviewer,
+            interview2Team,
             now(),
         )
     }
@@ -135,7 +137,11 @@ class PmViewModel(
         rejectReason: String,
         interview1At: Long?,
         interview2At: Long?,
-        platformSynced: Boolean,
+        interview1Interviewer: String,
+        interview1Team: String,
+        interview2Interviewer: String,
+        interview2Team: String,
+        feedback: String,
     ) = runAction {
         repository.changeCandidateStatus(
             id,
@@ -143,7 +149,11 @@ class PmViewModel(
             rejectReason,
             interview1At,
             interview2At,
-            platformSynced,
+            interview1Interviewer,
+            interview1Team,
+            interview2Interviewer,
+            interview2Team,
+            feedback,
             now(),
         )
     }

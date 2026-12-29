@@ -10,27 +10,24 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Groups
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -38,6 +35,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -62,30 +60,30 @@ import com.pasa.pm.BuildConfig
 import com.pasa.pm.data.AppDocs
 import com.pasa.pm.data.SettingsStore
 import com.pasa.pm.domain.Candidate
+import com.pasa.pm.domain.CandidateGrade
 import com.pasa.pm.domain.DateFormats
 import com.pasa.pm.domain.EstimateResult
 import com.pasa.pm.domain.HiringRules
 import com.pasa.pm.domain.HiringStatus
 import com.pasa.pm.domain.HistoryKind
-import com.pasa.pm.domain.RequestSource
 import com.pasa.pm.domain.ResplanRules
 import com.pasa.pm.domain.ResourceProject
 import com.pasa.pm.domain.Team
 import com.pasa.pm.domain.TeamEstimate
 import com.pasa.pm.domain.TeamEstimateStatus
 import com.pasa.pm.domain.TrackerSnapshot
+import com.pasa.pm.domain.UrgentRules
 
 private enum class Tab(val label: String) {
-    HOME("Сводка"),
     PROJECTS("Респланы"),
     HIRING("Найм"),
-    TEAMS("Команды"),
 }
 
 private sealed class Screen {
     data object Tabs : Screen()
     data class Project(val id: Long) : Screen()
     data class Candidate(val id: Long) : Screen()
+    data object Teams : Screen()
     data object Settings : Screen()
 }
 
@@ -97,7 +95,7 @@ fun PasaPmRoot(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    var tab by remember { mutableStateOf(Tab.HOME) }
+    var tab by remember { mutableStateOf(Tab.PROJECTS) }
     var screen by remember { mutableStateOf<Screen>(Screen.Tabs) }
     var showIntro by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
@@ -181,6 +179,7 @@ fun PasaPmRoot(
                             Screen.Tabs -> tab.label
                             is Screen.Project -> snapshot?.projects?.firstOrNull { it.id == current.id }?.number ?: "Проект"
                             is Screen.Candidate -> snapshot?.candidates?.firstOrNull { it.id == current.id }?.fullName ?: "Кандидат"
+                            Screen.Teams -> "Команды"
                             Screen.Settings -> "Настройки"
                         },
                     )
@@ -211,10 +210,8 @@ fun PasaPmRoot(
                             icon = {
                                 Icon(
                                     when (item) {
-                                        Tab.HOME -> Icons.Default.Home
                                         Tab.PROJECTS -> Icons.Default.Work
                                         Tab.HIRING -> Icons.Default.Person
-                                        Tab.TEAMS -> Icons.Default.Groups
                                     },
                                     contentDescription = item.label,
                                 )
@@ -240,28 +237,18 @@ fun PasaPmRoot(
         } else {
             when (val current = screen) {
                 Screen.Tabs -> when (tab) {
-                    Tab.HOME -> DashboardScreen(
-                        snapshot = snapshot,
-                        padding = padding,
-                        onOpenProject = { screen = Screen.Project(it) },
-                        onOpenCandidate = { screen = Screen.Candidate(it) },
-                    )
-                    Tab.PROJECTS -> ProjectsScreen(
+                    Tab.PROJECTS -> ResplanDashboard(
                         snapshot = snapshot,
                         padding = padding,
                         viewModel = viewModel,
                         onOpen = { screen = Screen.Project(it) },
+                        onTeams = { screen = Screen.Teams },
                     )
-                    Tab.HIRING -> HiringScreen(
+                    Tab.HIRING -> HiringDashboard(
                         snapshot = snapshot,
                         padding = padding,
                         viewModel = viewModel,
                         onOpen = { screen = Screen.Candidate(it) },
-                    )
-                    Tab.TEAMS -> TeamsScreen(
-                        snapshot = snapshot,
-                        padding = padding,
-                        viewModel = viewModel,
                     )
                 }
                 is Screen.Project -> ProjectDetailScreen(
@@ -278,6 +265,11 @@ fun PasaPmRoot(
                     padding = padding,
                     viewModel = viewModel,
                     onDeleted = { screen = Screen.Tabs },
+                )
+                Screen.Teams -> TeamsScreen(
+                    snapshot = snapshot,
+                    padding = padding,
+                    viewModel = viewModel,
                 )
                 Screen.Settings -> SettingsScreen(
                     padding = padding,
@@ -335,37 +327,19 @@ fun PasaPmRoot(
 }
 
 @Composable
-private fun DashboardScreen(
+private fun ResplanDashboard(
     snapshot: TrackerSnapshot,
     padding: PaddingValues,
-    onOpenProject: (Long) -> Unit,
-    onOpenCandidate: (Long) -> Unit,
+    viewModel: PmViewModel,
+    onOpen: (Long) -> Unit,
+    onTeams: () -> Unit,
 ) {
-    val trackerBottlenecks = remember(snapshot) {
-        val items = mutableListOf<com.pasa.pm.domain.BottleneckItem>()
-        snapshot.projects.forEach { project ->
-            ResplanRules.bottleneckReason(project)?.let { reason ->
-                items += com.pasa.pm.domain.BottleneckItem(
-                    HistoryKind.PROJECT,
-                    project.id,
-                    "${project.number} · ${project.name}",
-                    project.overallStatus.label,
-                    reason,
-                )
-            }
-        }
-        snapshot.candidates.forEach { candidate ->
-            HiringRules.bottleneckReason(candidate)?.let { reason ->
-                items += com.pasa.pm.domain.BottleneckItem(
-                    HistoryKind.CANDIDATE,
-                    candidate.id,
-                    candidate.fullName,
-                    candidate.status.label,
-                    reason,
-                )
-            }
-        }
-        items
+    var query by remember { mutableStateOf("") }
+    var showCreate by remember { mutableStateOf(false) }
+    val now = remember(snapshot) { System.currentTimeMillis() }
+    val urgent = remember(snapshot, now) { UrgentRules.resplanItems(snapshot.projects, now) }
+    val projects = snapshot.projects.filter { project ->
+        query.isBlank() || project.number.contains(query, true)
     }
     LazyColumn(
         modifier = Modifier
@@ -375,89 +349,54 @@ private fun DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Оба процесса в одном месте.", style = MaterialTheme.typography.bodyLarge)
-            Spacer(Modifier.height(8.dp))
-            Text("Респланы: ${snapshot.projects.size}")
-            Text("Кандидаты: ${snapshot.candidates.size}")
-            Text("Узкие места: ${trackerBottlenecks.size}")
+            UrgentBlock(urgent) { item -> onOpen(item.entityId) }
         }
-        item { Text("Что сделать дальше", style = MaterialTheme.typography.titleMedium) }
-        if (trackerBottlenecks.isEmpty()) {
-            item { Text("Сейчас нет заявок и кандидатов, которые ждут ответа или просрочили срок.") }
-        }
-        items(trackerBottlenecks, key = { "${it.kind}-${it.entityId}" }) { item ->
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        if (item.kind == HistoryKind.PROJECT) onOpenProject(item.entityId)
-                        else onOpenCandidate(item.entityId)
-                    },
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(item.title, style = MaterialTheme.typography.titleMedium)
-                    Text(item.subtitle)
-                    Text(item.reason, color = MaterialTheme.colorScheme.error)
+                Button(onClick = { showCreate = true }, modifier = Modifier.weight(1f)) {
+                    Text("Добавить проект")
+                }
+                OutlinedButton(onClick = onTeams) {
+                    Icon(Icons.Default.Groups, contentDescription = null)
+                    Text("Команды", modifier = Modifier.padding(start = 6.dp))
                 }
             }
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ProjectsScreen(
-    snapshot: TrackerSnapshot,
-    padding: PaddingValues,
-    viewModel: PmViewModel,
-    onOpen: (Long) -> Unit,
-) {
-    var query by remember { mutableStateOf("") }
-    var onlyBottlenecks by remember { mutableStateOf(false) }
-    var showCreate by remember { mutableStateOf(false) }
-    val projects = snapshot.projects.filter { project ->
-        val matches = query.isBlank() ||
-            project.number.contains(query, true) ||
-            project.name.contains(query, true)
-        matches && (!onlyBottlenecks || project.isBottleneck)
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(padding)
-            .padding(16.dp),
-    ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Номер или название") },
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = onlyBottlenecks,
-                onClick = { onlyBottlenecks = !onlyBottlenecks },
-                label = { Text("Узкие места") },
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Номер проекта") },
+                singleLine = true,
             )
         }
-        Button(onClick = { showCreate = true }, modifier = Modifier.padding(vertical = 8.dp)) {
-            Text("Добавить проект")
+        if (projects.isEmpty()) {
+            item { Text("Проектов пока нет.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(projects, key = { it.id }) { project ->
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpen(project.id) },
-                ) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text("${project.number} · ${project.name}", style = MaterialTheme.typography.titleMedium)
-                        Text(project.overallStatus.label)
-                        Text("${project.source.label}: ${project.sourceRef.ifBlank { "без ссылки" }}")
-                        if (project.hasOverdue) {
-                            Text("Есть просроченные команды", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
+        items(projects, key = { it.id }) { project ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onOpen(project.id) },
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(project.number, style = MaterialTheme.typography.titleLarge)
+                    StatusChip(
+                        text = if (project.hasOverdue) "Просрочено" else project.overallStatus.label,
+                        tone = projectStatusTone(project.overallStatus, project.hasOverdue),
+                    )
+                    Text(
+                        if (project.estimates.isEmpty()) "Команды ещё не выбраны"
+                        else project.estimates.joinToString(", ") { it.teamName },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -465,66 +404,101 @@ private fun ProjectsScreen(
     if (showCreate) {
         ProjectEditorDialog(
             title = "Новый проект",
+            teams = snapshot.teams,
+            allowTeams = true,
             onDismiss = { showCreate = false },
-            onSave = { number, name, source, sourceRef ->
-                viewModel.addProject(number, name, source, sourceRef)
+            onSave = { number, comment, deadline, teamIds ->
+                viewModel.addProject(number, comment, deadline, teamIds)
                 showCreate = false
             },
         )
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HiringScreen(
+private fun HiringDashboard(
     snapshot: TrackerSnapshot,
     padding: PaddingValues,
     viewModel: PmViewModel,
     onOpen: (Long) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    var onlyBottlenecks by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
-    val candidates = snapshot.candidates.filter { candidate ->
-        val matches = query.isBlank() ||
-            candidate.fullName.contains(query, true) ||
-            candidate.vacancy.contains(query, true)
-        matches && (!onlyBottlenecks || candidate.isBottleneck)
+    var rejectsExpanded by remember { mutableStateOf(false) }
+    val urgent = remember(snapshot) { UrgentRules.hiringItems(snapshot.candidates) }
+    val matching = snapshot.candidates.filter { candidate ->
+        query.isBlank() || candidate.fullName.contains(query, true)
     }
-    Column(
+    val active = matching.filterNot { it.status.isRejected }
+    val rejected = matching.filter { it.status.isRejected }
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(padding)
-            .padding(16.dp),
+            .padding(padding),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("ФИО или вакансия") },
-        )
-        FilterChip(
-            selected = onlyBottlenecks,
-            onClick = { onlyBottlenecks = !onlyBottlenecks },
-            label = { Text("Узкие места") },
-        )
-        Button(onClick = { showCreate = true }, modifier = Modifier.padding(vertical = 8.dp)) {
-            Text("Добавить кандидата")
+        item {
+            UrgentBlock(urgent) { item -> onOpen(item.entityId) }
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(candidates, key = { it.id }) { candidate ->
+        item {
+            Button(onClick = { showCreate = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Добавить кандидата")
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("ФИО кандидата") },
+                singleLine = true,
+            )
+        }
+        if (active.isEmpty()) {
+            item { Text("Активных кандидатов пока нет.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        items(active, key = { it.id }) { candidate ->
+            CandidateCard(candidate = candidate, onOpen = onOpen)
+        }
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { rejectsExpanded = !rejectsExpanded },
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (rejectsExpanded) "Отказы · скрыть" else "Отказы · ${rejected.size}",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    if (!rejectsExpanded) {
+                        Text(
+                            "Список свёрнут, чтобы не мешать активным кандидатам.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        if (rejectsExpanded) {
+            if (rejected.isEmpty()) {
+                item { Text("Отказных кандидатов нет.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            items(rejected, key = { "reject-${it.id}" }) { candidate ->
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onOpen(candidate.id) },
+                    shape = RoundedCornerShape(16.dp),
                 ) {
-                    Column(Modifier.padding(16.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(candidate.fullName, style = MaterialTheme.typography.titleMedium)
-                        Text(candidate.vacancy.ifBlank { "Вакансия не указана" })
-                        Text(candidate.status.label)
-                        if (!candidate.platformSynced) {
-                            Text("Не обновлено на платформе найма", color = MaterialTheme.colorScheme.error)
-                        }
+                        Text("Грейд: ${candidate.grade.label}")
+                        Text("Дата: ${DateFormats.formatDate(candidate.rejectedAt ?: candidate.resumeReceivedAt)}")
+                        Text("Причина: ${candidate.rejectReason.ifBlank { "не указана" }}")
+                        if (!candidate.platformSynced) PlatformSyncBadge()
                     }
                 }
             }
@@ -533,11 +507,34 @@ private fun HiringScreen(
     if (showCreate) {
         CandidateCreateDialog(
             onDismiss = { showCreate = false },
-            onSave = { name, vacancy, date, lead, url, notes ->
-                viewModel.addCandidate(name, vacancy, date, lead, url, notes)
+            onSave = { name, grade, date, notes ->
+                viewModel.addCandidate(name, grade, date, notes)
                 showCreate = false
             },
         )
+    }
+}
+
+@Composable
+private fun CandidateCard(
+    candidate: Candidate,
+    onOpen: (Long) -> Unit,
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpen(candidate.id) },
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(candidate.fullName, style = MaterialTheme.typography.titleLarge)
+            Text(
+                "${candidate.grade.label} · ${DateFormats.formatDate(candidate.resumeReceivedAt)}",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            StatusChip(candidate.status.label, hiringStatusTone(candidate.status, candidate.platformSynced))
+            if (!candidate.platformSynced) PlatformSyncBadge()
+        }
     }
 }
 
@@ -555,21 +552,22 @@ private fun TeamsScreen(
             .fillMaxSize()
             .padding(padding)
             .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Команды дают оценку по респланам. Их можно добавить в проект.")
-        Button(onClick = { showCreate = true }, modifier = Modifier.padding(vertical = 8.dp)) {
+        Text("Эти команды можно выбрать при создании проекта.")
+        Button(onClick = { showCreate = true }) {
             Text("Добавить команду")
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(snapshot.teams.sortedBy { it.name.lowercase() }, key = { it.id }) { team ->
-                Card(Modifier.fillMaxWidth()) {
+                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(team.name, modifier = Modifier.weight(1f))
+                        Text(team.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                         TextButton(onClick = { rename = team }) { Text("Имя") }
                         TextButton(onClick = { delete = team }) { Text("Удалить") }
                     }
@@ -629,15 +627,25 @@ private fun ProjectDetailScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(project.name, style = MaterialTheme.typography.headlineSmall)
-        Text("Общий статус: ${project.overallStatus.label}")
-        Text("Источник: ${project.source.label}")
-        if (project.sourceRef.isNotBlank()) Text(project.sourceRef)
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
+        Text(project.number, style = MaterialTheme.typography.headlineSmall)
+        StatusChip(
+            text = if (project.hasOverdue) "Просрочено" else project.overallStatus.label,
+            tone = projectStatusTone(project.overallStatus, project.hasOverdue),
+        )
+        project.deadlineAt?.let { Text("Дедлайн: ${DateFormats.formatDate(it)}") }
+        if (project.comment.isNotBlank()) {
+            Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Комментарий", style = MaterialTheme.typography.titleMedium)
+                    Text(project.comment)
+                }
+            }
+        }
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Следующее действие", style = MaterialTheme.typography.titleMedium)
                 Text(next.title)
-                Text(next.detail)
+                Text(next.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Row {
@@ -654,10 +662,11 @@ private fun ProjectDetailScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { editEstimate = estimate },
+                shape = RoundedCornerShape(16.dp),
             ) {
-                Column(Modifier.padding(16.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(estimate.teamName, style = MaterialTheme.typography.titleMedium)
-                    Text(estimate.status.label)
+                    StatusChip(estimate.status.label, teamStatusTone(estimate.status))
                     estimate.deadlineAt?.let { Text("Дедлайн: ${DateFormats.formatDate(it)}") }
                     estimate.result?.summary()?.takeIf { it.isNotBlank() }?.let { Text(it) }
                 }
@@ -665,19 +674,24 @@ private fun ProjectDetailScreen(
         }
         Text("История", style = MaterialTheme.typography.titleMedium)
         history.sortedByDescending { it.at }.forEach { entry ->
-            Text("${DateFormats.formatDateTime(entry.at)} · ${entry.message}")
+            Text(
+                "${DateFormats.formatDateTime(entry.at)} · ${entry.message}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
     if (edit) {
         ProjectEditorDialog(
             title = "Проект",
             number = project.number,
-            name = project.name,
-            source = project.source,
-            sourceRef = project.sourceRef,
+            comment = project.comment,
+            deadlineAt = project.deadlineAt,
+            teams = emptyList(),
+            allowTeams = false,
             onDismiss = { edit = false },
-            onSave = { number, name, source, sourceRef ->
-                viewModel.updateProject(project.id, number, name, source, sourceRef)
+            onSave = { number, comment, deadline, _ ->
+                viewModel.updateProject(project.id, number, comment, deadline)
                 edit = false
             },
         )
@@ -685,6 +699,7 @@ private fun ProjectDetailScreen(
     if (addTeam) {
         AddTeamToProjectDialog(
             teams = teams.filter { team -> project.estimates.none { it.teamId == team.id } },
+            defaultDeadline = project.deadlineAt,
             onDismiss = { addTeam = false },
             onSave = { teamId, deadline ->
                 viewModel.addTeamToProject(project.id, teamId, deadline)
@@ -720,7 +735,6 @@ private fun ProjectDetailScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CandidateDetailScreen(
     candidate: Candidate?,
@@ -745,27 +759,37 @@ private fun CandidateDetailScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(candidate.status.label, style = MaterialTheme.typography.headlineSmall)
-        Text("Вакансия: ${candidate.vacancy.ifBlank { "не указана" }}")
-        Text("Резюме получено: ${DateFormats.formatDate(candidate.resumeReceivedAt)}")
-        Text("Тимлид: ${candidate.teamLead.ifBlank { "не указан" }}")
-        if (candidate.platformUrl.isNotBlank()) Text("Платформа: ${candidate.platformUrl}")
-        candidate.interview1At?.let { Text("Собеседование 1: ${DateFormats.formatDateTime(it)}") }
-        candidate.interview2At?.let { Text("Собеседование 2: ${DateFormats.formatDateTime(it)}") }
+        Text(candidate.fullName, style = MaterialTheme.typography.headlineSmall)
+        StatusChip(candidate.status.label, hiringStatusTone(candidate.status, candidate.platformSynced))
+        if (!candidate.platformSynced) {
+            PlatformSyncBadge()
+            Button(onClick = { viewModel.markPlatformSynced(candidate.id, true) }) {
+                Text("Обновлено")
+            }
+        }
+        Text("Грейд: ${candidate.grade.label}")
+        Text("Дата добавления: ${DateFormats.formatDate(candidate.resumeReceivedAt)}")
+        candidate.interview1At?.let {
+            Text("Собеседование 1: ${DateFormats.formatDateTime(it)}")
+            if (candidate.interview1Interviewer.isNotBlank()) {
+                Text("Собеседующий: ${candidate.interview1Interviewer}, ${candidate.interview1Team}")
+            }
+        }
+        candidate.interview2At?.let {
+            Text("Собеседование 2: ${DateFormats.formatDateTime(it)}")
+            if (candidate.interview2Interviewer.isNotBlank()) {
+                Text("Собеседующий: ${candidate.interview2Interviewer}, ${candidate.interview2Team}")
+            }
+        }
+        if (candidate.interview1Feedback.isNotBlank()) Text("Фидбек 1: ${candidate.interview1Feedback}")
+        if (candidate.interview2Feedback.isNotBlank()) Text("Фидбек 2: ${candidate.interview2Feedback}")
         if (candidate.rejectReason.isNotBlank()) Text("Причина: ${candidate.rejectReason}")
         if (candidate.notes.isNotBlank()) Text(candidate.notes)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(
-                checked = candidate.platformSynced,
-                onCheckedChange = { viewModel.markPlatformSynced(candidate.id, it) },
-            )
-            Text("Обновлено на платформе найма")
-        }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Следующее действие", style = MaterialTheme.typography.titleMedium)
                 Text(next.title)
-                Text(next.detail)
+                Text(next.detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Row {
@@ -775,24 +799,30 @@ private fun CandidateDetailScreen(
         }
         Text("История", style = MaterialTheme.typography.titleMedium)
         history.sortedByDescending { it.at }.forEach { entry ->
-            Text("${DateFormats.formatDateTime(entry.at)} · ${entry.message}")
+            Text(
+                "${DateFormats.formatDateTime(entry.at)} · ${entry.message}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
     if (edit) {
         CandidateEditorDialog(
             candidate = candidate,
             onDismiss = { edit = false },
-            onSave = { name, vacancy, date, lead, url, interview1, interview2, notes ->
+            onSave = { name, grade, date, notes, interview1, interview2, interviewer1, team1, interviewer2, team2 ->
                 viewModel.updateCandidateProfile(
                     candidate.id,
                     name,
-                    vacancy,
+                    grade,
                     date,
-                    lead,
-                    url,
+                    notes,
                     interview1,
                     interview2,
-                    notes,
+                    interviewer1,
+                    team1,
+                    interviewer2,
+                    team2,
                 )
                 edit = false
             },
@@ -802,8 +832,19 @@ private fun CandidateDetailScreen(
         StatusChangeDialog(
             candidate = candidate,
             onDismiss = { changeStatus = false },
-            onSave = { status, reason, interview1, interview2, synced ->
-                viewModel.changeCandidateStatus(candidate.id, status, reason, interview1, interview2, synced)
+            onSave = { status, reason, interview1, interview2, interviewer1, team1, interviewer2, team2, feedback ->
+                viewModel.changeCandidateStatus(
+                    candidate.id,
+                    status,
+                    reason,
+                    interview1,
+                    interview2,
+                    interviewer1,
+                    team1,
+                    interviewer2,
+                    team2,
+                    feedback,
+                )
                 changeStatus = false
             },
         )
@@ -835,14 +876,14 @@ private fun SettingsScreen(
             .fillMaxSize()
             .padding(padding)
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Pasa PM ${BuildConfig.VERSION_NAME}")
+        Text("Pasa PM ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleLarge)
         Text("Данные хранятся на этом устройстве и остаются после обновления приложения.")
-        Button(onClick = onSaveBackup) { Text("Сохранить копию базы") }
-        Button(onClick = onRestoreBackup) { Text("Восстановить копию базы") }
-        Button(onClick = onGuide) { Text("Руководство") }
-        Button(onClick = onChangelog) { Text("Список изменений") }
+        Button(onClick = onSaveBackup, modifier = Modifier.fillMaxWidth()) { Text("Сохранить копию базы") }
+        Button(onClick = onRestoreBackup, modifier = Modifier.fillMaxWidth()) { Text("Восстановить копию базы") }
+        OutlinedButton(onClick = onGuide, modifier = Modifier.fillMaxWidth()) { Text("Руководство") }
+        OutlinedButton(onClick = onChangelog, modifier = Modifier.fillMaxWidth()) { Text("Список изменений") }
     }
 }
 
@@ -851,56 +892,94 @@ private fun SettingsScreen(
 private fun ProjectEditorDialog(
     title: String,
     number: String = "",
-    name: String = "",
-    source: RequestSource = RequestSource.EMAIL,
-    sourceRef: String = "",
+    comment: String = "",
+    deadlineAt: Long? = null,
+    teams: List<Team>,
+    allowTeams: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, String, RequestSource, String) -> Unit,
+    onSave: (String, String, Long?, List<Long>) -> Unit,
 ) {
     var numberValue by remember { mutableStateOf(number) }
-    var nameValue by remember { mutableStateOf(name) }
-    var sourceValue by remember { mutableStateOf(source) }
-    var sourceRefValue by remember { mutableStateOf(sourceRef) }
+    var commentValue by remember { mutableStateOf(comment) }
+    var deadlineValue by remember { mutableStateOf(deadlineAt?.let(DateFormats::formatDate).orEmpty()) }
+    var selectedTeams by remember { mutableStateOf(setOf<Long>()) }
+    var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(numberValue, { numberValue = it }, label = { Text("Номер проекта") })
-                OutlinedTextField(nameValue, { nameValue = it }, label = { Text("Название") })
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RequestSource.entries.forEach { item ->
-                        FilterChip(
-                            selected = sourceValue == item,
-                            onClick = { sourceValue = item },
-                            label = { Text(item.label) },
-                        )
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    numberValue,
+                    { numberValue = it },
+                    label = { Text("Номер проекта") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    deadlineValue,
+                    { deadlineValue = it },
+                    label = { Text("Дедлайн дд.мм.гггг, необязательно") },
+                    singleLine = true,
+                )
+                if (allowTeams) {
+                    Text("Вовлечённые команды", style = MaterialTheme.typography.titleMedium)
+                    if (teams.isEmpty()) {
+                        Text("Список команд пуст. Добавьте команды на экране «Команды».")
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        teams.forEach { team ->
+                            FilterChip(
+                                selected = team.id in selectedTeams,
+                                onClick = {
+                                    selectedTeams = if (team.id in selectedTeams) {
+                                        selectedTeams - team.id
+                                    } else {
+                                        selectedTeams + team.id
+                                    }
+                                },
+                                label = { Text(team.name) },
+                            )
+                        }
                     }
                 }
                 OutlinedTextField(
-                    sourceRefValue,
-                    { sourceRefValue = it },
-                    label = { Text("Ссылка или дата источника") },
+                    commentValue,
+                    { commentValue = it },
+                    label = { Text("Комментарий") },
+                    minLines = 3,
                 )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(numberValue, nameValue, sourceValue, sourceRefValue) }) {
-                Text("Сохранить")
-            }
+            TextButton(
+                onClick = {
+                    val parsed = if (deadlineValue.isBlank()) null else DateFormats.parseDeadline(deadlineValue)
+                    when {
+                        numberValue.isBlank() -> error = "Укажите номер проекта."
+                        deadlineValue.isNotBlank() && parsed == null -> error = "Дата дедлайна: дд.мм.гггг"
+                        else -> onSave(numberValue, commentValue, parsed, selectedTeams.toList())
+                    }
+                },
+            ) { Text("Сохранить") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddTeamToProjectDialog(
     teams: List<Team>,
+    defaultDeadline: Long?,
     onDismiss: () -> Unit,
     onSave: (Long, Long?) -> Unit,
 ) {
     var selected by remember { mutableStateOf(teams.firstOrNull()?.id) }
-    var deadline by remember { mutableStateOf("") }
+    var deadline by remember { mutableStateOf(defaultDeadline?.let(DateFormats::formatDate).orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -910,17 +989,19 @@ private fun AddTeamToProjectDialog(
                 if (teams.isEmpty()) {
                     Text("Все команды уже добавлены или список команд пуст.")
                 }
-                teams.forEach { team ->
-                    FilterChip(
-                        selected = selected == team.id,
-                        onClick = { selected = team.id },
-                        label = { Text(team.name) },
-                    )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    teams.forEach { team ->
+                        FilterChip(
+                            selected = selected == team.id,
+                            onClick = { selected = team.id },
+                            label = { Text(team.name) },
+                        )
+                    }
                 }
                 OutlinedTextField(
                     deadline,
                     { deadline = it },
-                    label = { Text("Дедлайн дд.мм.гггг") },
+                    label = { Text("Дедлайн дд.мм.гггг, необязательно") },
                 )
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -974,7 +1055,7 @@ private fun EstimateEditorDialog(
                         )
                     }
                 }
-                OutlinedTextField(deadline, { deadline = it }, label = { Text("Дедлайн дд.мм.гггг") })
+                OutlinedTextField(deadline, { deadline = it }, label = { Text("Дедлайн дд.мм.гггг, необязательно") })
                 OutlinedTextField(hours, { hours = it }, label = { Text("Часы") })
                 OutlinedTextField(sprints, { sprints = it }, label = { Text("Спринты") })
                 OutlinedTextField(people, { people = it }, label = { Text("Люди") })
@@ -1009,16 +1090,32 @@ private fun EstimateEditorDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GradePicker(
+    grade: CandidateGrade,
+    onGrade: (CandidateGrade) -> Unit,
+) {
+    Text("Грейд", style = MaterialTheme.typography.titleMedium)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CandidateGrade.entries.forEach { item ->
+            FilterChip(
+                selected = grade == item,
+                onClick = { onGrade(item) },
+                label = { Text(item.label) },
+            )
+        }
+    }
+}
+
 @Composable
 private fun CandidateCreateDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String, Long, String, String, String) -> Unit,
+    onSave: (String, CandidateGrade, Long, String) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
-    var vacancy by remember { mutableStateOf("") }
+    var grade by remember { mutableStateOf(CandidateGrade.MIDDLE) }
     var date by remember { mutableStateOf(DateFormats.formatDate(System.currentTimeMillis())) }
-    var lead by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
@@ -1029,12 +1126,10 @@ private fun CandidateCreateDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(name, { name = it }, label = { Text("ФИО") })
-                OutlinedTextField(vacancy, { vacancy = it }, label = { Text("Вакансия или проект") })
-                OutlinedTextField(date, { date = it }, label = { Text("Дата резюме дд.мм.гггг") })
-                OutlinedTextField(lead, { lead = it }, label = { Text("Тимлид") })
-                OutlinedTextField(url, { url = it }, label = { Text("Ссылка на платформу найма") })
-                OutlinedTextField(notes, { notes = it }, label = { Text("Заметка") })
+                OutlinedTextField(name, { name = it }, label = { Text("ФИО кандидата") })
+                GradePicker(grade) { grade = it }
+                OutlinedTextField(date, { date = it }, label = { Text("Дата добавления дд.мм.гггг") })
+                OutlinedTextField(notes, { notes = it }, label = { Text("Комментарий") }, minLines = 3)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -1042,8 +1137,11 @@ private fun CandidateCreateDialog(
             TextButton(
                 onClick = {
                     val parsed = DateFormats.parseDate(date)
-                    if (parsed == null) error = "Дата резюме: дд.мм.гггг"
-                    else onSave(name, vacancy, parsed, lead, url, notes)
+                    when {
+                        name.isBlank() -> error = "Укажите ФИО кандидата."
+                        parsed == null -> error = "Дата добавления: дд.мм.гггг"
+                        else -> onSave(name, grade, parsed, notes)
+                    }
                 },
             ) { Text("Сохранить") }
         },
@@ -1055,16 +1153,18 @@ private fun CandidateCreateDialog(
 private fun CandidateEditorDialog(
     candidate: Candidate,
     onDismiss: () -> Unit,
-    onSave: (String, String, Long, String, String, Long?, Long?, String) -> Unit,
+    onSave: (String, CandidateGrade, Long, String, Long?, Long?, String, String, String, String) -> Unit,
 ) {
     var name by remember { mutableStateOf(candidate.fullName) }
-    var vacancy by remember { mutableStateOf(candidate.vacancy) }
+    var grade by remember { mutableStateOf(candidate.grade) }
     var date by remember { mutableStateOf(DateFormats.formatDate(candidate.resumeReceivedAt)) }
-    var lead by remember { mutableStateOf(candidate.teamLead) }
-    var url by remember { mutableStateOf(candidate.platformUrl) }
+    var notes by remember { mutableStateOf(candidate.notes) }
     var interview1 by remember { mutableStateOf(candidate.interview1At?.let(DateFormats::formatDateTime).orEmpty()) }
     var interview2 by remember { mutableStateOf(candidate.interview2At?.let(DateFormats::formatDateTime).orEmpty()) }
-    var notes by remember { mutableStateOf(candidate.notes) }
+    var interviewer1 by remember { mutableStateOf(candidate.interview1Interviewer) }
+    var team1 by remember { mutableStateOf(candidate.interview1Team) }
+    var interviewer2 by remember { mutableStateOf(candidate.interview2Interviewer) }
+    var team2 by remember { mutableStateOf(candidate.interview2Team) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1074,14 +1174,16 @@ private fun CandidateEditorDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedTextField(name, { name = it }, label = { Text("ФИО") })
-                OutlinedTextField(vacancy, { vacancy = it }, label = { Text("Вакансия или проект") })
-                OutlinedTextField(date, { date = it }, label = { Text("Дата резюме дд.мм.гггг") })
-                OutlinedTextField(lead, { lead = it }, label = { Text("Тимлид") })
-                OutlinedTextField(url, { url = it }, label = { Text("Ссылка на платформу найма") })
+                OutlinedTextField(name, { name = it }, label = { Text("ФИО кандидата") })
+                GradePicker(grade) { grade = it }
+                OutlinedTextField(date, { date = it }, label = { Text("Дата добавления дд.мм.гггг") })
                 OutlinedTextField(interview1, { interview1 = it }, label = { Text("Собеседование 1 дд.мм.гггг чч:мм") })
+                OutlinedTextField(interviewer1, { interviewer1 = it }, label = { Text("Собеседующий 1") })
+                OutlinedTextField(team1, { team1 = it }, label = { Text("Команда собеседующего 1") })
                 OutlinedTextField(interview2, { interview2 = it }, label = { Text("Собеседование 2 дд.мм.гггг чч:мм") })
-                OutlinedTextField(notes, { notes = it }, label = { Text("Заметка") })
+                OutlinedTextField(interviewer2, { interviewer2 = it }, label = { Text("Собеседующий 2") })
+                OutlinedTextField(team2, { team2 = it }, label = { Text("Команда собеседующего 2") })
+                OutlinedTextField(notes, { notes = it }, label = { Text("Комментарий") }, minLines = 3)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -1092,10 +1194,22 @@ private fun CandidateEditorDialog(
                     val parsed1 = if (interview1.isBlank()) null else DateFormats.parseDateTime(interview1)
                     val parsed2 = if (interview2.isBlank()) null else DateFormats.parseDateTime(interview2)
                     when {
-                        parsedDate == null -> error = "Дата резюме: дд.мм.гггг"
+                        name.isBlank() -> error = "Укажите ФИО кандидата."
+                        parsedDate == null -> error = "Дата добавления: дд.мм.гггг"
                         interview1.isNotBlank() && parsed1 == null -> error = "Собеседование 1: дд.мм.гггг чч:мм"
                         interview2.isNotBlank() && parsed2 == null -> error = "Собеседование 2: дд.мм.гггг чч:мм"
-                        else -> onSave(name, vacancy, parsedDate, lead, url, parsed1, parsed2, notes)
+                        else -> onSave(
+                            name,
+                            grade,
+                            parsedDate,
+                            notes,
+                            parsed1,
+                            parsed2,
+                            interviewer1,
+                            team1,
+                            interviewer2,
+                            team2,
+                        )
                     }
                 },
             ) { Text("Сохранить") }
@@ -1109,14 +1223,18 @@ private fun CandidateEditorDialog(
 private fun StatusChangeDialog(
     candidate: Candidate,
     onDismiss: () -> Unit,
-    onSave: (HiringStatus, String, Long?, Long?, Boolean) -> Unit,
+    onSave: (HiringStatus, String, Long?, Long?, String, String, String, String, String) -> Unit,
 ) {
     val options = HiringRules.allowedNext(candidate.status)
     var status by remember { mutableStateOf(options.firstOrNull() ?: candidate.status) }
     var reason by remember { mutableStateOf(candidate.rejectReason) }
     var interview1 by remember { mutableStateOf(candidate.interview1At?.let(DateFormats::formatDateTime).orEmpty()) }
     var interview2 by remember { mutableStateOf(candidate.interview2At?.let(DateFormats::formatDateTime).orEmpty()) }
-    var synced by remember { mutableStateOf(false) }
+    var interviewer1 by remember { mutableStateOf(candidate.interview1Interviewer) }
+    var team1 by remember { mutableStateOf(candidate.interview1Team) }
+    var interviewer2 by remember { mutableStateOf(candidate.interview2Interviewer) }
+    var team2 by remember { mutableStateOf(candidate.interview2Team) }
+    var feedback by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1139,18 +1257,20 @@ private fun StatusChangeDialog(
                     }
                 }
                 if (status.requiresReason) {
-                    OutlinedTextField(reason, { reason = it }, label = { Text("Причина") })
+                    OutlinedTextField(reason, { reason = it }, label = { Text("Причина отказа") })
                 }
-                if (status == HiringStatus.INTERVIEW_1_SCHEDULED) {
-                    OutlinedTextField(interview1, { interview1 = it }, label = { Text("Собеседование 1 дд.мм.гггг чч:мм") })
+                if (status == HiringStatus.INTERVIEW_1) {
+                    OutlinedTextField(interview1, { interview1 = it }, label = { Text("Дата и время дд.мм.гггг чч:мм") })
+                    OutlinedTextField(interviewer1, { interviewer1 = it }, label = { Text("ФИО собеседующего") })
+                    OutlinedTextField(team1, { team1 = it }, label = { Text("Команда собеседующего") })
                 }
-                if (status == HiringStatus.INTERVIEW_2_SCHEDULED) {
-                    OutlinedTextField(interview2, { interview2 = it }, label = { Text("Собеседование 2 дд.мм.гггг чч:мм") })
+                if (status == HiringStatus.INTERVIEW_2) {
+                    OutlinedTextField(interview2, { interview2 = it }, label = { Text("Дата и время дд.мм.гггг чч:мм") })
+                    OutlinedTextField(interviewer2, { interviewer2 = it }, label = { Text("ФИО собеседующего") })
+                    OutlinedTextField(team2, { team2 = it }, label = { Text("Команда собеседующего") })
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = synced, onCheckedChange = { synced = it })
-                    Spacer(Modifier.width(8.dp))
-                    Text("Обновлено на платформе найма")
+                if (candidate.status.needsInterviewFeedback && status != HiringStatus.REJECTED) {
+                    OutlinedTextField(feedback, { feedback = it }, label = { Text("Фидбек") }, minLines = 3)
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -1162,12 +1282,34 @@ private fun StatusChangeDialog(
                     val parsed2 = if (interview2.isBlank()) candidate.interview2At else DateFormats.parseDateTime(interview2)
                     when {
                         options.isEmpty() -> error = "Статус менять некуда."
-                        status == HiringStatus.INTERVIEW_1_SCHEDULED && parsed1 == null ->
+                        status == HiringStatus.INTERVIEW_1 && parsed1 == null ->
                             error = "Укажите дату и время собеседования 1."
-                        status == HiringStatus.INTERVIEW_2_SCHEDULED && parsed2 == null ->
+                        status == HiringStatus.INTERVIEW_1 && interviewer1.isBlank() ->
+                            error = "Укажите ФИО собеседующего."
+                        status == HiringStatus.INTERVIEW_1 && team1.isBlank() ->
+                            error = "Укажите команду собеседующего."
+                        status == HiringStatus.INTERVIEW_2 && parsed2 == null ->
                             error = "Укажите дату и время собеседования 2."
-                        !synced -> error = "Отметьте, что статус обновлён на платформе найма."
-                        else -> onSave(status, reason, parsed1, parsed2, synced)
+                        status == HiringStatus.INTERVIEW_2 && interviewer2.isBlank() ->
+                            error = "Укажите ФИО собеседующего."
+                        status == HiringStatus.INTERVIEW_2 && team2.isBlank() ->
+                            error = "Укажите команду собеседующего."
+                        status.requiresReason && reason.isBlank() ->
+                            error = "Укажите причину отказа."
+                        candidate.status.needsInterviewFeedback &&
+                            status != HiringStatus.REJECTED &&
+                            feedback.isBlank() -> error = "Зафиксируйте полученный фидбек."
+                        else -> onSave(
+                            status,
+                            reason,
+                            parsed1,
+                            parsed2,
+                            interviewer1,
+                            team1,
+                            interviewer2,
+                            team2,
+                            feedback,
+                        )
                     }
                 },
             ) { Text("Сохранить") }

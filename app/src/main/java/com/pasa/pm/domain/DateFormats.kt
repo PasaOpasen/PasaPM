@@ -54,4 +54,10 @@ object DateFormats {
             parseDate(trimmed)
         }
     }
+
+    fun isNextCalendarDayOrLater(fromEpochMs: Long, nowEpochMs: Long): Boolean {
+        val fromDate = Instant.ofEpochMilli(fromEpochMs).atZone(zone).toLocalDate()
+        val nowDate = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
+        return nowDate.isAfter(fromDate)
+    }
 }

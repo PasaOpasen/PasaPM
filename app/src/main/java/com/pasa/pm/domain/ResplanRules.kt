@@ -51,7 +51,7 @@ object ResplanRules {
         val waitingRequest = project.estimates.filter { it.status == TeamEstimateStatus.REQUEST_SENT }
         if (waitingRequest.isNotEmpty()) {
             return NextAction(
-                title = "Дождаться или уточнить статус запроса",
+                title = "Отписать в личку тем, кто не прислал оценку",
                 detail = "Запрос уже отправлен: ${waitingRequest.joinToString(", ") { it.teamName }}.",
             )
         }

@@ -2,68 +2,46 @@ package com.pasa.pm.domain
 
 object HiringRules {
     fun allowedNext(status: HiringStatus): List<HiringStatus> {
-        val commonReject = listOf(HiringStatus.CANDIDATE_DECLINED, HiringStatus.COMPANY_REJECTED)
         val next = when (status) {
-            HiringStatus.NEW_ON_PLATFORM -> listOf(HiringStatus.WAITING_LEADS)
-            HiringStatus.WAITING_LEADS -> listOf(HiringStatus.WAITING_SLOT)
-            HiringStatus.WAITING_SLOT -> listOf(HiringStatus.INTERVIEW_1_SCHEDULED)
-            HiringStatus.INTERVIEW_1_SCHEDULED -> listOf(HiringStatus.WAITING_INTERVIEW_1_FEEDBACK)
-            HiringStatus.WAITING_INTERVIEW_1_FEEDBACK -> listOf(
-                HiringStatus.TEST_SENT,
-                HiringStatus.TEST_NOT_REQUIRED,
+            HiringStatus.NEW -> listOf(HiringStatus.INTERVIEW_1)
+            HiringStatus.INTERVIEW_1 -> listOf(HiringStatus.WAITING_FEEDBACK_1)
+            HiringStatus.WAITING_FEEDBACK_1 -> listOf(
+                HiringStatus.TEST,
+                HiringStatus.INTERVIEW_2,
+                HiringStatus.APPROVAL,
             )
-            HiringStatus.TEST_SENT -> listOf(HiringStatus.TEST_IN_PROGRESS)
-            HiringStatus.TEST_IN_PROGRESS -> listOf(HiringStatus.TEST_REVIEWED)
-            HiringStatus.TEST_REVIEWED,
-            HiringStatus.TEST_NOT_REQUIRED,
-            -> listOf(
-                HiringStatus.INTERVIEW_2_SCHEDULED,
-                HiringStatus.CLUSTER_REVIEW,
+            HiringStatus.TEST -> listOf(HiringStatus.WAITING_TEST)
+            HiringStatus.WAITING_TEST -> listOf(
+                HiringStatus.INTERVIEW_2,
+                HiringStatus.APPROVAL,
             )
-            HiringStatus.INTERVIEW_2_SCHEDULED -> listOf(HiringStatus.WAITING_INTERVIEW_2_FEEDBACK)
-            HiringStatus.WAITING_INTERVIEW_2_FEEDBACK -> listOf(
-                HiringStatus.INTERVIEW_2_RECOMMENDED,
-                HiringStatus.INTERVIEW_2_REJECTED,
-            )
-            HiringStatus.INTERVIEW_2_RECOMMENDED -> listOf(HiringStatus.CLUSTER_REVIEW)
-            HiringStatus.CLUSTER_REVIEW -> listOf(
-                HiringStatus.CLUSTER_APPROVED,
-                HiringStatus.CLUSTER_REJECTED,
-            )
-            HiringStatus.CLUSTER_APPROVED -> listOf(HiringStatus.ONBOARDING)
-            HiringStatus.ONBOARDING -> listOf(HiringStatus.DOCUMENTS_SIGNED)
-            HiringStatus.DOCUMENTS_SIGNED -> listOf(HiringStatus.SECURITY_CHECK)
-            HiringStatus.SECURITY_CHECK -> listOf(
-                HiringStatus.SECURITY_PASSED,
-                HiringStatus.SECURITY_REJECTED,
-            )
-            HiringStatus.SECURITY_PASSED -> listOf(HiringStatus.HIRED)
-            HiringStatus.INTERVIEW_2_REJECTED,
-            HiringStatus.CLUSTER_REJECTED,
-            HiringStatus.SECURITY_REJECTED,
+            HiringStatus.INTERVIEW_2 -> listOf(HiringStatus.WAITING_FEEDBACK_2)
+            HiringStatus.WAITING_FEEDBACK_2 -> listOf(HiringStatus.APPROVAL)
+            HiringStatus.APPROVAL -> listOf(HiringStatus.ONBOARDING)
+            HiringStatus.ONBOARDING -> listOf(HiringStatus.ONBOARDING_FORM)
+            HiringStatus.ONBOARDING_FORM -> listOf(HiringStatus.HIRED)
             HiringStatus.HIRED,
-            HiringStatus.CANDIDATE_DECLINED,
-            HiringStatus.COMPANY_REJECTED,
+            HiringStatus.REJECTED,
             -> emptyList()
         }
-        return if (status.isTerminal) next else next + commonReject
+        return if (status.isTerminal) next else next + HiringStatus.REJECTED
     }
 
     fun applyInterviewTime(candidate: Candidate, now: Long): Candidate {
-        if (candidate.status == HiringStatus.INTERVIEW_1_SCHEDULED) {
+        if (candidate.status == HiringStatus.INTERVIEW_1) {
             val at = candidate.interview1At ?: return candidate
             if (now >= at) {
                 return candidate.copy(
-                    status = HiringStatus.WAITING_INTERVIEW_1_FEEDBACK,
+                    status = HiringStatus.WAITING_FEEDBACK_1,
                     platformSynced = false,
                 )
             }
         }
-        if (candidate.status == HiringStatus.INTERVIEW_2_SCHEDULED) {
+        if (candidate.status == HiringStatus.INTERVIEW_2) {
             val at = candidate.interview2At ?: return candidate
             if (now >= at) {
                 return candidate.copy(
-                    status = HiringStatus.WAITING_INTERVIEW_2_FEEDBACK,
+                    status = HiringStatus.WAITING_FEEDBACK_2,
                     platformSynced = false,
                 )
             }
@@ -78,7 +56,7 @@ object HiringRules {
 
     fun bottleneckReason(candidate: Candidate): String? {
         if (!candidate.platformSynced) {
-            return "Статус не отмечен на платформе найма"
+            return "Необходимо обновить на платформе найма"
         }
         if (candidate.status.isWaiting) {
             return candidate.status.label
@@ -90,90 +68,55 @@ object HiringRules {
         if (!candidate.platformSynced) {
             return NextAction(
                 title = "Обновить платформу найма",
-                detail = "Синхронизируйте статус «${candidate.status.label}» и отметьте это в карточке.",
+                detail = "Необходимо обновить на платформе найма.",
             )
         }
         return when (candidate.status) {
-            HiringStatus.NEW_ON_PLATFORM -> NextAction(
-                title = "Уведомить тимлидов",
-                detail = "Разошлите лидам, что на платформе появилось резюме ${candidate.fullName}.",
+            HiringStatus.NEW -> NextAction(
+                title = "Назначить собеседование 1",
+                detail = "Укажите дату, время, ФИО собеседующего и его команду.",
             )
-            HiringStatus.WAITING_LEADS -> NextAction(
-                title = "Дождаться реакции лида",
-                detail = "После положительного отклика переведите кандидата в ожидание слота.",
-            )
-            HiringStatus.WAITING_SLOT -> NextAction(
-                title = "Согласовать слот",
-                detail = "Предложите слоты интервью и согласуйте время с кандидатом.",
-            )
-            HiringStatus.INTERVIEW_1_SCHEDULED -> NextAction(
+            HiringStatus.INTERVIEW_1 -> NextAction(
                 title = "Дождаться собеседования 1",
                 detail = "После начала встречи статус сам сменится на ожидание отзыва.",
             )
-            HiringStatus.WAITING_INTERVIEW_1_FEEDBACK -> NextAction(
-                title = "Запросить отзыв интервьюера",
-                detail = "После отзыва решите, нужно ли тестовое задание.",
+            HiringStatus.WAITING_FEEDBACK_1 -> NextAction(
+                title = "Зафиксировать фидбек",
+                detail = "Пора узнать обратную связь по кандидату ${candidate.fullName}.",
             )
-            HiringStatus.TEST_SENT -> NextAction(
-                title = "Проверить, взял ли кандидат тестовое",
-                detail = "Когда кандидат начнёт работу, поставьте статус «Тестовое в работе».",
+            HiringStatus.TEST -> NextAction(
+                title = "Отправить тестовое",
+                detail = "После отправки переведите кандидата в «Ожидание тестового».",
             )
-            HiringStatus.TEST_IN_PROGRESS -> NextAction(
+            HiringStatus.WAITING_TEST -> NextAction(
                 title = "Дождаться тестового",
-                detail = "После проверки зафиксируйте результат.",
+                detail = "Когда ответ придёт, назначьте собеседование 2 или отправьте на согласование.",
             )
-            HiringStatus.TEST_REVIEWED,
-            HiringStatus.TEST_NOT_REQUIRED,
-            -> NextAction(
-                title = "Решить следующий шаг",
-                detail = "Назначьте собеседование 2 или сразу отправьте кандидата на согласование.",
-            )
-            HiringStatus.INTERVIEW_2_SCHEDULED -> NextAction(
+            HiringStatus.INTERVIEW_2 -> NextAction(
                 title = "Дождаться собеседования 2",
                 detail = "После начала встречи статус сам сменится на ожидание отзыва.",
             )
-            HiringStatus.WAITING_INTERVIEW_2_FEEDBACK -> NextAction(
-                title = "Запросить отзыв по собеседованию 2",
-                detail = "Зафиксируйте рекомендацию к найму или отказ.",
+            HiringStatus.WAITING_FEEDBACK_2 -> NextAction(
+                title = "Зафиксировать фидбек",
+                detail = "Пора узнать обратную связь по кандидату ${candidate.fullName}.",
             )
-            HiringStatus.INTERVIEW_2_RECOMMENDED -> NextAction(
-                title = "Отправить на согласование",
-                detail = "Направьте кандидата лидеру кластера.",
-            )
-            HiringStatus.CLUSTER_REVIEW -> NextAction(
+            HiringStatus.APPROVAL -> NextAction(
                 title = "Дождаться решения лидера кластера",
-                detail = "После ответа поставьте «Согласовано» или «Отклонено».",
-            )
-            HiringStatus.CLUSTER_APPROVED -> NextAction(
-                title = "Запустить оформление",
-                detail = "Отправьте данные кандидата на договор, форма 1/100.",
+                detail = "После согласования переведите кандидата в оформление.",
             )
             HiringStatus.ONBOARDING -> NextAction(
-                title = "Контролировать оформление",
-                detail = "Когда документы будут подписаны, обновите статус.",
+                title = "Начать оформление на 1/100",
+                detail = "Когда стартует оформление, переведите кандидата на форму 1/100.",
             )
-            HiringStatus.DOCUMENTS_SIGNED -> NextAction(
-                title = "Отправить на проверку СБ",
-                detail = "Передайте данные кандидата в службу безопасности.",
-            )
-            HiringStatus.SECURITY_CHECK -> NextAction(
-                title = "Дождаться проверки СБ",
-                detail = "Зафиксируйте, пройдена проверка или получен отказ.",
-            )
-            HiringStatus.SECURITY_PASSED -> NextAction(
-                title = "Закрыть найм",
-                detail = "После выхода поставьте статус «Принят в штат».",
+            HiringStatus.ONBOARDING_FORM -> NextAction(
+                title = "Закрыть оформление",
+                detail = "После выхода поставьте статус «Принят».",
             )
             HiringStatus.HIRED -> NextAction(
                 title = "Кандидат принят",
                 detail = "Процесс найма завершён.",
             )
-            HiringStatus.CANDIDATE_DECLINED,
-            HiringStatus.COMPANY_REJECTED,
-            HiringStatus.CLUSTER_REJECTED,
-            HiringStatus.SECURITY_REJECTED,
-            HiringStatus.INTERVIEW_2_REJECTED,
-            -> NextAction(
+            HiringStatus.REJECTED -> NextAction(
                 title = "Процесс закрыт",
                 detail = candidate.rejectReason.ifBlank { "Причина отказа должна быть указана." },
             )
@@ -186,6 +129,11 @@ object HiringRules {
         rejectReason: String,
         interview1At: Long?,
         interview2At: Long?,
+        interview1Interviewer: String,
+        interview1Team: String,
+        interview2Interviewer: String,
+        interview2Team: String,
+        feedback: String,
         automatic: Boolean,
     ) {
         if (from == to) return
@@ -195,11 +143,26 @@ object HiringRules {
         if (to.requiresReason && rejectReason.isBlank()) {
             throw PmException("Для статуса «${to.label}» укажите причину.")
         }
-        if (to == HiringStatus.INTERVIEW_1_SCHEDULED && interview1At == null) {
-            throw PmException("Укажите дату и время собеседования 1.")
+        if (to == HiringStatus.INTERVIEW_1) {
+            if (interview1At == null) throw PmException("Укажите дату и время собеседования 1.")
+            if (interview1Interviewer.isBlank()) throw PmException("Укажите ФИО собеседующего.")
+            if (interview1Team.isBlank()) throw PmException("Укажите команду собеседующего.")
         }
-        if (to == HiringStatus.INTERVIEW_2_SCHEDULED && interview2At == null) {
-            throw PmException("Укажите дату и время собеседования 2.")
+        if (to == HiringStatus.INTERVIEW_2) {
+            if (interview2At == null) throw PmException("Укажите дату и время собеседования 2.")
+            if (interview2Interviewer.isBlank()) throw PmException("Укажите ФИО собеседующего.")
+            if (interview2Team.isBlank()) throw PmException("Укажите команду собеседующего.")
+        }
+        if (!automatic && from.needsInterviewFeedback && to != HiringStatus.REJECTED && feedback.isBlank()) {
+            throw PmException("Зафиксируйте полученный фидбек.")
+        }
+    }
+
+    fun interviewPassedAt(candidate: Candidate): Long? {
+        return when (candidate.status) {
+            HiringStatus.WAITING_FEEDBACK_1 -> candidate.interview1At
+            HiringStatus.WAITING_FEEDBACK_2 -> candidate.interview2At
+            else -> null
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.pasa.pm.data
 
 import com.pasa.pm.domain.Candidate
+import com.pasa.pm.domain.CandidateGrade
 import com.pasa.pm.domain.EstimateResult
 import com.pasa.pm.domain.HiringStatus
 import com.pasa.pm.domain.HistoryEntry
@@ -97,20 +98,27 @@ class PmRepository(
 
     suspend fun addProject(
         number: String,
-        name: String,
-        source: RequestSource,
-        sourceRef: String,
+        comment: String,
+        deadlineAt: Long?,
+        teamIds: List<Long>,
         now: Long,
-    ): TrackerSnapshot = mutate { tracker.addProject(number, name, source, sourceRef, now) }
+    ): TrackerSnapshot = mutate {
+        tracker.addProject(
+            number = number,
+            now = now,
+            comment = comment,
+            deadlineAt = deadlineAt,
+            teamIds = teamIds,
+        )
+    }
 
     suspend fun updateProject(
         id: Long,
         number: String,
-        name: String,
-        source: RequestSource,
-        sourceRef: String,
+        comment: String,
+        deadlineAt: Long?,
         now: Long,
-    ): TrackerSnapshot = mutate { tracker.updateProject(id, number, name, source, sourceRef, now) }
+    ): TrackerSnapshot = mutate { tracker.updateProject(id, number, comment, deadlineAt, now) }
 
     suspend fun deleteProject(id: Long): TrackerSnapshot = mutate { tracker.deleteProject(id) }
 
@@ -134,38 +142,40 @@ class PmRepository(
 
     suspend fun addCandidate(
         fullName: String,
-        vacancy: String,
-        resumeReceivedAt: Long,
-        teamLead: String,
-        platformUrl: String,
+        grade: CandidateGrade,
+        addedAt: Long,
         notes: String,
         now: Long,
     ): TrackerSnapshot = mutate {
-        tracker.addCandidate(fullName, vacancy, resumeReceivedAt, teamLead, platformUrl, notes, now)
+        tracker.addCandidate(fullName, grade, addedAt, notes, now)
     }
 
     suspend fun updateCandidateProfile(
         id: Long,
         fullName: String,
-        vacancy: String,
-        resumeReceivedAt: Long,
-        teamLead: String,
-        platformUrl: String,
+        grade: CandidateGrade,
+        addedAt: Long,
+        notes: String,
         interview1At: Long?,
         interview2At: Long?,
-        notes: String,
+        interview1Interviewer: String,
+        interview1Team: String,
+        interview2Interviewer: String,
+        interview2Team: String,
         now: Long,
     ): TrackerSnapshot = mutate {
         tracker.updateCandidateProfile(
             id,
             fullName,
-            vacancy,
-            resumeReceivedAt,
-            teamLead,
-            platformUrl,
+            grade,
+            addedAt,
+            notes,
             interview1At,
             interview2At,
-            notes,
+            interview1Interviewer,
+            interview1Team,
+            interview2Interviewer,
+            interview2Team,
             now,
         )
     }
@@ -176,17 +186,25 @@ class PmRepository(
         rejectReason: String,
         interview1At: Long?,
         interview2At: Long?,
-        platformSynced: Boolean,
+        interview1Interviewer: String,
+        interview1Team: String,
+        interview2Interviewer: String,
+        interview2Team: String,
+        feedback: String,
         now: Long,
     ): TrackerSnapshot = mutate {
         tracker.changeCandidateStatus(
-            id,
-            status,
-            rejectReason,
-            interview1At,
-            interview2At,
-            platformSynced,
-            now,
+            id = id,
+            status = status,
+            rejectReason = rejectReason,
+            interview1At = interview1At,
+            interview2At = interview2At,
+            interview1Interviewer = interview1Interviewer,
+            interview1Team = interview1Team,
+            interview2Interviewer = interview2Interviewer,
+            interview2Team = interview2Team,
+            feedback = feedback,
+            now = now,
         )
     }
 
@@ -212,7 +230,16 @@ class PmRepository(
             dao.replaceAll(
                 teams = snapshot.teams.map { TeamEntity(it.id, it.name) },
                 projects = snapshot.projects.map {
-                    ProjectEntity(it.id, it.number, it.name, it.source.name, it.sourceRef, it.createdAt)
+                    ProjectEntity(
+                        id = it.id,
+                        number = it.number,
+                        name = it.name,
+                        source = it.source.name,
+                        sourceRef = it.sourceRef,
+                        createdAt = it.createdAt,
+                        comment = it.comment,
+                        deadlineAt = it.deadlineAt,
+                    )
                 },
                 estimates = snapshot.projects.flatMap { project ->
                     project.estimates.map { estimate ->
@@ -228,6 +255,7 @@ class PmRepository(
                             people = estimate.result?.people,
                             comment = estimate.result?.comment.orEmpty(),
                             previousOpenStatus = estimate.previousOpenStatus.name,
+                            requestSentAt = estimate.requestSentAt,
                         )
                     }
                 },
@@ -245,6 +273,14 @@ class PmRepository(
                         rejectReason = it.rejectReason,
                         platformSynced = it.platformSynced,
                         notes = it.notes,
+                        grade = it.grade.name,
+                        interview1Interviewer = it.interview1Interviewer,
+                        interview1Team = it.interview1Team,
+                        interview2Interviewer = it.interview2Interviewer,
+                        interview2Team = it.interview2Team,
+                        interview1Feedback = it.interview1Feedback,
+                        interview2Feedback = it.interview2Feedback,
+                        rejectedAt = it.rejectedAt,
                     )
                 },
                 history = snapshot.history.map {
@@ -256,7 +292,7 @@ class PmRepository(
                     MetaEntity("nextEstimateId", snapshot.nextEstimateId.toString()),
                     MetaEntity("nextCandidateId", snapshot.nextCandidateId.toString()),
                     MetaEntity("nextHistoryId", snapshot.nextHistoryId.toString()),
-                    MetaEntity("schema", "1"),
+                    MetaEntity("schema", "3"),
                 ),
             )
             runCatching { autoBackup.write(snapshot) }
@@ -302,6 +338,8 @@ class PmRepository(
                     source = RequestSource.valueOf(project.source),
                     sourceRef = project.sourceRef,
                     createdAt = project.createdAt,
+                    comment = project.comment,
+                    deadlineAt = project.deadlineAt,
                     estimates = estimatesByProject[project.id].orEmpty().map { estimate ->
                         TeamEstimate(
                             id = estimate.id,
@@ -317,6 +355,7 @@ class PmRepository(
                                 comment = estimate.comment,
                             ).takeUnless { it.isEmpty },
                             previousOpenStatus = TeamEstimateStatus.valueOf(estimate.previousOpenStatus),
+                            requestSentAt = estimate.requestSentAt,
                         )
                     },
                 )
@@ -331,10 +370,18 @@ class PmRepository(
                     platformUrl = it.platformUrl,
                     interview1At = it.interview1At,
                     interview2At = it.interview2At,
-                    status = HiringStatus.valueOf(it.status),
+                    status = HiringStatus.parse(it.status),
                     rejectReason = it.rejectReason,
                     platformSynced = it.platformSynced,
                     notes = it.notes,
+                    grade = CandidateGrade.parse(it.grade),
+                    interview1Interviewer = it.interview1Interviewer,
+                    interview1Team = it.interview1Team,
+                    interview2Interviewer = it.interview2Interviewer,
+                    interview2Team = it.interview2Team,
+                    interview1Feedback = it.interview1Feedback,
+                    interview2Feedback = it.interview2Feedback,
+                    rejectedAt = it.rejectedAt,
                 )
             },
             history = history.map {

@@ -97,9 +97,6 @@ class ResplanRulesTest {
     private fun project(vararg estimates: TeamEstimate) = ResourceProject(
         id = 1,
         number = "P-1",
-        name = "Тест",
-        source = RequestSource.EMAIL,
-        sourceRef = "письмо",
         createdAt = 1,
         estimates = estimates.toList(),
     )
