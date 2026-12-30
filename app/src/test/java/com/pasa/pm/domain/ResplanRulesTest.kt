@@ -62,7 +62,7 @@ class ResplanRulesTest {
             ResplanRules.validateResult(TeamEstimateStatus.RECEIVED, EstimateResult())
             throw AssertionError("Ожидалась ошибка")
         } catch (error: PmException) {
-            assertTrue(error.message!!.contains("оценк"))
+            assertTrue(error.message!!.contains("комментар") || error.message!!.contains("оценк"))
         }
     }
 
@@ -91,7 +91,7 @@ class ResplanRulesTest {
         teamName = "Команда $id",
         status = status,
         deadlineAt = deadlineAt,
-        result = if (status == TeamEstimateStatus.RECEIVED) EstimateResult(hours = 8.0) else null,
+        result = if (status == TeamEstimateStatus.RECEIVED) EstimateResult(comment = "готово") else null,
     )
 
     private fun project(vararg estimates: TeamEstimate) = ResourceProject(

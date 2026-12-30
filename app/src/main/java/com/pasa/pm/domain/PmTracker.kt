@@ -231,7 +231,11 @@ class PmTracker {
             HistoryKind.PROJECT,
             project.id,
             now,
-            "Команда «${applied.teamName}»: ${applied.status.label}.",
+            buildString {
+                append("Команда «${applied.teamName}»: ${applied.status.label}.")
+                val note = applied.result?.comment?.trim().orEmpty()
+                if (note.isNotEmpty()) append(" $note")
+            },
         )
         return updated
     }

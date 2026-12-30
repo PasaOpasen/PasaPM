@@ -60,4 +60,47 @@ object DateFormats {
         val nowDate = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
         return nowDate.isAfter(fromDate)
     }
+
+    fun daysUntil(deadlineEpochMs: Long, nowEpochMs: Long): Long {
+        val deadline = Instant.ofEpochMilli(deadlineEpochMs).atZone(zone).toLocalDate()
+        val today = Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
+        return java.time.temporal.ChronoUnit.DAYS.between(today, deadline)
+    }
+
+    fun deadlineHint(deadlineEpochMs: Long?, nowEpochMs: Long): String {
+        if (deadlineEpochMs == null) return "Дедлайн не указан"
+        val days = daysUntil(deadlineEpochMs, nowEpochMs)
+        return when {
+            days > 0L -> "Осталось ${daysLabel(days)}"
+            days == 0L -> "Срок сегодня"
+            else -> "Просрочен на ${daysLabel(-days)}"
+        }
+    }
+
+    fun startOfDay(epochMs: Long): Long {
+        return Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+            .atStartOfDay(zone)
+            .toInstant()
+            .toEpochMilli()
+    }
+
+    fun deadlineFromDateMillis(dateEpochMs: Long): Long {
+        return Instant.ofEpochMilli(dateEpochMs).atZone(zone).toLocalDate()
+            .atTime(LocalTime.of(23, 59, 59))
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+    }
+
+    private fun daysLabel(days: Long): String {
+        val n = days % 100
+        val last = days % 10
+        val word = when {
+            n in 11..14 -> "дней"
+            last == 1L -> "день"
+            last in 2..4 -> "дня"
+            else -> "дней"
+        }
+        return "$days $word"
+    }
 }

@@ -92,8 +92,11 @@ object ResplanRules {
     }
 
     fun validateResult(status: TeamEstimateStatus, result: EstimateResult?) {
-        if (status == TeamEstimateStatus.RECEIVED && (result == null || result.isEmpty)) {
-            throw PmException("Для полученной оценки укажите часы, спринты, людей или комментарий.")
+        if (status != TeamEstimateStatus.RECEIVED) return
+        val hasComment = result?.comment?.isNotBlank() == true
+        val hasLegacy = result != null && (result.hours != null || result.sprints != null || result.people != null)
+        if (!hasComment && !hasLegacy) {
+            throw PmException("Для полученной оценки укажите комментарий.")
         }
     }
 }

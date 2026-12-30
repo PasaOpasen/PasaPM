@@ -3,10 +3,13 @@ package com.pasa.pm.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PriorityHigh
@@ -17,10 +20,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.pasa.pm.domain.HiringStatus
@@ -28,6 +33,8 @@ import com.pasa.pm.domain.ProjectEstimateStatus
 import com.pasa.pm.domain.TeamEstimateStatus
 import com.pasa.pm.domain.UrgentItem
 import com.pasa.pm.domain.UrgentKind
+import com.pasa.pm.ui.theme.HeroDark
+import com.pasa.pm.ui.theme.Lime
 
 enum class StatusTone {
     OVERDUE,
@@ -36,6 +43,25 @@ enum class StatusTone {
     PROGRESS,
     DONE,
     NEUTRAL,
+}
+
+@Composable
+fun AppCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(8.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x14000000), spotColor = Color(0x1A000000))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
+        content()
+    }
 }
 
 @Composable
@@ -55,34 +81,29 @@ fun StatusChip(text: String, tone: StatusTone) {
 @Composable
 fun UrgentBlock(
     items: List<UrgentItem>,
+    actionLabel: String = "Открыть",
     onOpen: (UrgentItem) -> Unit,
 ) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-        ),
-        shape = RoundedCornerShape(20.dp),
-    ) {
+    AppCard {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Icons.Default.PriorityHigh, contentDescription = null)
+                Icon(Icons.Default.PriorityHigh, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
                 Text("Срочные дела", style = MaterialTheme.typography.titleLarge)
             }
             if (items.isEmpty()) {
-                Text("Сейчас нет задач, которые требуют немедленного внимания.")
+                Text(
+                    "Сейчас нет задач, которые требуют немедленного внимания.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             } else {
                 items.forEach { item ->
                     Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpen(item) },
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                        shape = RoundedCornerShape(18.dp),
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),
@@ -101,7 +122,7 @@ fun UrgentBlock(
                                     else -> MaterialTheme.colorScheme.tertiary
                                 },
                             )
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(item.title, style = MaterialTheme.typography.titleMedium)
                                 StatusChip(
                                     text = when (item.urgentKind) {
@@ -119,12 +140,64 @@ fun UrgentBlock(
                                 )
                                 Text(item.reason, style = MaterialTheme.typography.bodyMedium)
                             }
+                            TextButton(onClick = { onOpen(item) }) { Text(actionLabel) }
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+fun MetricTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    accent: Boolean = false,
+) {
+    Card(
+        modifier = modifier.shadow(6.dp, RoundedCornerShape(20.dp)),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (accent) HeroDark else MaterialTheme.colorScheme.surface,
+            contentColor = if (accent) Color.White else MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(value, style = MaterialTheme.typography.headlineSmall)
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (accent) Color(0xFFD0D0D0) else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+fun DaysBadge(daysLeft: Long, hint: String) {
+    val overdue = daysLeft < 0
+    val bg = if (overdue) MaterialTheme.colorScheme.errorContainer else Lime
+    val fg = if (overdue) MaterialTheme.colorScheme.onErrorContainer else Color(0xFF161616)
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+    ) {
+        Text(hint, color = fg, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+fun TimelineDot(active: Boolean) {
+    Box(
+        modifier = Modifier
+            .size(10.dp)
+            .clip(CircleShape)
+            .background(if (active) Lime else MaterialTheme.colorScheme.outline),
+    )
 }
 
 fun teamStatusTone(status: TeamEstimateStatus): StatusTone = when (status) {

@@ -20,10 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Work
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -62,7 +64,6 @@ import com.pasa.pm.data.SettingsStore
 import com.pasa.pm.domain.Candidate
 import com.pasa.pm.domain.CandidateGrade
 import com.pasa.pm.domain.DateFormats
-import com.pasa.pm.domain.EstimateResult
 import com.pasa.pm.domain.HiringRules
 import com.pasa.pm.domain.HiringStatus
 import com.pasa.pm.domain.HistoryKind
@@ -70,12 +71,12 @@ import com.pasa.pm.domain.ResplanRules
 import com.pasa.pm.domain.ResourceProject
 import com.pasa.pm.domain.Team
 import com.pasa.pm.domain.TeamEstimate
-import com.pasa.pm.domain.TeamEstimateStatus
 import com.pasa.pm.domain.TrackerSnapshot
 import com.pasa.pm.domain.UrgentRules
 
 private enum class Tab(val label: String) {
     PROJECTS("Респланы"),
+    TEAMS("Команды"),
     HIRING("Найм"),
 }
 
@@ -83,7 +84,6 @@ private sealed class Screen {
     data object Tabs : Screen()
     data class Project(val id: Long) : Screen()
     data class Candidate(val id: Long) : Screen()
-    data object Teams : Screen()
     data object Settings : Screen()
 }
 
@@ -97,6 +97,7 @@ fun PasaPmRoot(
     val snackbar = remember { SnackbarHostState() }
     var tab by remember { mutableStateOf(Tab.PROJECTS) }
     var screen by remember { mutableStateOf<Screen>(Screen.Tabs) }
+    var fabCreate by remember { mutableStateOf(false) }
     var showIntro by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var showChangelog by remember { mutableStateOf(false) }
@@ -179,7 +180,6 @@ fun PasaPmRoot(
                             Screen.Tabs -> tab.label
                             is Screen.Project -> snapshot?.projects?.firstOrNull { it.id == current.id }?.number ?: "Проект"
                             is Screen.Candidate -> snapshot?.candidates?.firstOrNull { it.id == current.id }?.fullName ?: "Кандидат"
-                            Screen.Teams -> "Команды"
                             Screen.Settings -> "Настройки"
                         },
                     )
@@ -206,11 +206,15 @@ fun PasaPmRoot(
                     Tab.entries.forEach { item ->
                         NavigationBarItem(
                             selected = tab == item,
-                            onClick = { tab = item },
+                            onClick = {
+                                tab = item
+                                fabCreate = false
+                            },
                             icon = {
                                 Icon(
                                     when (item) {
                                         Tab.PROJECTS -> Icons.Default.Work
+                                        Tab.TEAMS -> Icons.Default.Groups
                                         Tab.HIRING -> Icons.Default.Person
                                     },
                                     contentDescription = item.label,
@@ -223,6 +227,13 @@ fun PasaPmRoot(
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
+        floatingActionButton = {
+            if (screen == Screen.Tabs) {
+                FloatingActionButton(onClick = { fabCreate = true }) {
+                    Icon(Icons.Default.Add, contentDescription = "Добавить")
+                }
+            }
+        },
     ) { padding ->
         if (state.loading || snapshot == null) {
             Column(
@@ -240,14 +251,26 @@ fun PasaPmRoot(
                     Tab.PROJECTS -> ResplanDashboard(
                         snapshot = snapshot,
                         padding = padding,
-                        viewModel = viewModel,
+                        showCreate = fabCreate,
+                        onCreateConsumed = { fabCreate = false },
                         onOpen = { screen = Screen.Project(it) },
-                        onTeams = { screen = Screen.Teams },
+                        onCreateProject = { number, comment, deadline, teamIds ->
+                            viewModel.addProject(number, comment, deadline, teamIds)
+                        },
+                    )
+                    Tab.TEAMS -> TeamsScreen(
+                        snapshot = snapshot,
+                        padding = padding,
+                        viewModel = viewModel,
+                        showCreate = fabCreate,
+                        onCreateConsumed = { fabCreate = false },
                     )
                     Tab.HIRING -> HiringDashboard(
                         snapshot = snapshot,
                         padding = padding,
                         viewModel = viewModel,
+                        showCreate = fabCreate,
+                        onCreateConsumed = { fabCreate = false },
                         onOpen = { screen = Screen.Candidate(it) },
                     )
                 }
@@ -265,11 +288,6 @@ fun PasaPmRoot(
                     padding = padding,
                     viewModel = viewModel,
                     onDeleted = { screen = Screen.Tabs },
-                )
-                Screen.Teams -> TeamsScreen(
-                    snapshot = snapshot,
-                    padding = padding,
-                    viewModel = viewModel,
                 )
                 Screen.Settings -> SettingsScreen(
                     padding = padding,
@@ -327,103 +345,15 @@ fun PasaPmRoot(
 }
 
 @Composable
-private fun ResplanDashboard(
-    snapshot: TrackerSnapshot,
-    padding: PaddingValues,
-    viewModel: PmViewModel,
-    onOpen: (Long) -> Unit,
-    onTeams: () -> Unit,
-) {
-    var query by remember { mutableStateOf("") }
-    var showCreate by remember { mutableStateOf(false) }
-    val now = remember(snapshot) { System.currentTimeMillis() }
-    val urgent = remember(snapshot, now) { UrgentRules.resplanItems(snapshot.projects, now) }
-    val projects = snapshot.projects.filter { project ->
-        query.isBlank() || project.number.contains(query, true)
-    }
-    LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(padding),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            UrgentBlock(urgent) { item -> onOpen(item.entityId) }
-        }
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(onClick = { showCreate = true }, modifier = Modifier.weight(1f)) {
-                    Text("Добавить проект")
-                }
-                OutlinedButton(onClick = onTeams) {
-                    Icon(Icons.Default.Groups, contentDescription = null)
-                    Text("Команды", modifier = Modifier.padding(start = 6.dp))
-                }
-            }
-        }
-        item {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Номер проекта") },
-                singleLine = true,
-            )
-        }
-        if (projects.isEmpty()) {
-            item { Text("Проектов пока нет.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        items(projects, key = { it.id }) { project ->
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onOpen(project.id) },
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(project.number, style = MaterialTheme.typography.titleLarge)
-                    StatusChip(
-                        text = if (project.hasOverdue) "Просрочено" else project.overallStatus.label,
-                        tone = projectStatusTone(project.overallStatus, project.hasOverdue),
-                    )
-                    Text(
-                        if (project.estimates.isEmpty()) "Команды ещё не выбраны"
-                        else project.estimates.joinToString(", ") { it.teamName },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-    }
-    if (showCreate) {
-        ProjectEditorDialog(
-            title = "Новый проект",
-            teams = snapshot.teams,
-            allowTeams = true,
-            onDismiss = { showCreate = false },
-            onSave = { number, comment, deadline, teamIds ->
-                viewModel.addProject(number, comment, deadline, teamIds)
-                showCreate = false
-            },
-        )
-    }
-}
-
-@Composable
 private fun HiringDashboard(
     snapshot: TrackerSnapshot,
     padding: PaddingValues,
     viewModel: PmViewModel,
+    showCreate: Boolean,
+    onCreateConsumed: () -> Unit,
     onOpen: (Long) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
-    var showCreate by remember { mutableStateOf(false) }
     var rejectsExpanded by remember { mutableStateOf(false) }
     val urgent = remember(snapshot) { UrgentRules.hiringItems(snapshot.candidates) }
     val matching = snapshot.candidates.filter { candidate ->
@@ -440,11 +370,6 @@ private fun HiringDashboard(
     ) {
         item {
             UrgentBlock(urgent) { item -> onOpen(item.entityId) }
-        }
-        item {
-            Button(onClick = { showCreate = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("Добавить кандидата")
-            }
         }
         item {
             OutlinedTextField(
@@ -506,10 +431,10 @@ private fun HiringDashboard(
     }
     if (showCreate) {
         CandidateCreateDialog(
-            onDismiss = { showCreate = false },
+            onDismiss = onCreateConsumed,
             onSave = { name, grade, date, notes ->
                 viewModel.addCandidate(name, grade, date, notes)
-                showCreate = false
+                onCreateConsumed()
             },
         )
     }
@@ -520,12 +445,7 @@ private fun CandidateCard(
     candidate: Candidate,
     onOpen: (Long) -> Unit,
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onOpen(candidate.id) },
-        shape = RoundedCornerShape(16.dp),
-    ) {
+    AppCard(onClick = { onOpen(candidate.id) }) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(candidate.fullName, style = MaterialTheme.typography.titleLarge)
             Text(
@@ -543,8 +463,9 @@ private fun TeamsScreen(
     snapshot: TrackerSnapshot,
     padding: PaddingValues,
     viewModel: PmViewModel,
+    showCreate: Boolean,
+    onCreateConsumed: () -> Unit,
 ) {
-    var showCreate by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf<Team?>(null) }
     var delete by remember { mutableStateOf<Team?>(null) }
     Column(
@@ -555,9 +476,6 @@ private fun TeamsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Эти команды можно выбрать при создании проекта.")
-        Button(onClick = { showCreate = true }) {
-            Text("Добавить команду")
-        }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(snapshot.teams.sortedBy { it.name.lowercase() }, key = { it.id }) { team ->
                 Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
@@ -576,9 +494,9 @@ private fun TeamsScreen(
         }
     }
     if (showCreate) {
-        TextPromptDialog("Новая команда", "Название", onDismiss = { showCreate = false }) {
+        TextPromptDialog("Новая команда", "Название", onDismiss = onCreateConsumed) {
             viewModel.addTeam(it)
-            showCreate = false
+            onCreateConsumed()
         }
     }
     rename?.let { team ->
@@ -708,8 +626,9 @@ private fun ProjectDetailScreen(
         )
     }
     editEstimate?.let { estimate ->
-        EstimateEditorDialog(
+        EstimateEditorSheet(
             estimate = estimate,
+            updates = history.filter { it.message.contains(estimate.teamName) },
             onDismiss = { editEstimate = null },
             onSave = { status, deadline, result ->
                 viewModel.updateEstimate(estimate.id, status, deadline, result)
@@ -889,7 +808,7 @@ private fun SettingsScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ProjectEditorDialog(
+internal fun ProjectEditorDialog(
     title: String,
     number: String = "",
     comment: String = "",
@@ -1020,73 +939,6 @@ private fun AddTeamToProjectDialog(
             ) { Text("Добавить") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } },
-    )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun EstimateEditorDialog(
-    estimate: TeamEstimate,
-    onDismiss: () -> Unit,
-    onSave: (TeamEstimateStatus, Long?, EstimateResult?) -> Unit,
-    onRemove: () -> Unit,
-) {
-    var status by remember { mutableStateOf(estimate.status) }
-    var deadline by remember { mutableStateOf(estimate.deadlineAt?.let(DateFormats::formatDate).orEmpty()) }
-    var hours by remember { mutableStateOf(estimate.result?.hours?.let(::formatPlain).orEmpty()) }
-    var sprints by remember { mutableStateOf(estimate.result?.sprints?.let(::formatPlain).orEmpty()) }
-    var people by remember { mutableStateOf(estimate.result?.people?.let(::formatPlain).orEmpty()) }
-    var comment by remember { mutableStateOf(estimate.result?.comment.orEmpty()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(estimate.teamName) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TeamEstimateStatus.entries.forEach { item ->
-                        FilterChip(
-                            selected = status == item,
-                            onClick = { status = item },
-                            label = { Text(item.label) },
-                        )
-                    }
-                }
-                OutlinedTextField(deadline, { deadline = it }, label = { Text("Дедлайн дд.мм.гггг, необязательно") })
-                OutlinedTextField(hours, { hours = it }, label = { Text("Часы") })
-                OutlinedTextField(sprints, { sprints = it }, label = { Text("Спринты") })
-                OutlinedTextField(people, { people = it }, label = { Text("Люди") })
-                OutlinedTextField(comment, { comment = it }, label = { Text("Комментарий") })
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val parsedDeadline = if (deadline.isBlank()) null else DateFormats.parseDeadline(deadline)
-                    if (deadline.isNotBlank() && parsedDeadline == null) {
-                        error = "Дата дедлайна: дд.мм.гггг"
-                        return@TextButton
-                    }
-                    val result = EstimateResult(
-                        hours = hours.replace(',', '.').toDoubleOrNull(),
-                        sprints = sprints.replace(',', '.').toDoubleOrNull(),
-                        people = people.replace(',', '.').toDoubleOrNull(),
-                        comment = comment,
-                    )
-                    onSave(status, parsedDeadline, result)
-                },
-            ) { Text("Сохранить") }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onRemove) { Text("Убрать") }
-                TextButton(onClick = onDismiss) { Text("Отмена") }
-            }
-        },
     )
 }
 
@@ -1337,7 +1189,7 @@ private fun TextPromptDialog(
 }
 
 @Composable
-private fun ConfirmDialog(
+internal fun ConfirmDialog(
     title: String,
     text: String,
     confirmLabel: String = "Удалить",
@@ -1371,8 +1223,4 @@ private fun DocDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(confirm) } },
     )
-}
-
-private fun formatPlain(value: Double): String {
-    return if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
 }
