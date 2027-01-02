@@ -24,13 +24,14 @@ export ANDROID_HOME
 GRADLE := $(ROOT)/gradlew
 DEBUG_APK := $(ROOT)/app/build/outputs/apk/debug/PasaPM.apk
 
-.PHONY: help debug test check clean
+.PHONY: help debug test check install-debug clean
 
 help:
 	@echo "Pasa PM"
-	@echo "  make debug   собрать debug APK"
-	@echo "  make test    модульные тесты"
-	@echo "  make check   тесты и debug-сборка"
+	@echo "  make debug         собрать debug APK"
+	@echo "  make test          модульные тесты"
+	@echo "  make check         тесты и debug-сборка"
+	@echo "  make install-debug поставить debug APK по кабелю"
 
 debug:
 	$(GRADLE) assembleDebug
@@ -41,6 +42,9 @@ test:
 
 check:
 	$(GRADLE) testDebugUnitTest assembleDebug
+
+install-debug: debug
+	adb install -r "$(DEBUG_APK)"
 
 clean:
 	$(GRADLE) clean

@@ -31,4 +31,6 @@ Debug APK:
 app/build/outputs/apk/debug/PasaPM.apk
 ```
 
+Поставить debug APK по кабелю: `make install-debug`. Проверка экрана на телефоне описана в [`device-debug/README.md`](device-debug/README.md).
+
 Руководство пользователя: [`GUIDE.md`](GUIDE.md). Список изменений: [`CHANGELOG.md`](CHANGELOG.md).
