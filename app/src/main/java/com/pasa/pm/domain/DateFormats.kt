@@ -5,6 +5,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 
@@ -84,8 +85,15 @@ object DateFormats {
             .toEpochMilli()
     }
 
+    fun datePickerUtcMillis(epochMs: Long): Long {
+        return Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+    }
+
     fun deadlineFromDateMillis(dateEpochMs: Long): Long {
-        return Instant.ofEpochMilli(dateEpochMs).atZone(zone).toLocalDate()
+        return Instant.ofEpochMilli(dateEpochMs).atZone(ZoneOffset.UTC).toLocalDate()
             .atTime(LocalTime.of(23, 59, 59))
             .atZone(zone)
             .toInstant()

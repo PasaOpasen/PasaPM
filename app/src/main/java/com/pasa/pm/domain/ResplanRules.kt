@@ -21,11 +21,6 @@ object ResplanRules {
                 status = TeamEstimateStatus.OVERDUE,
             )
         }
-        if (estimate.status == TeamEstimateStatus.OVERDUE) {
-            val restored = estimate.previousOpenStatus.takeUnless { it == TeamEstimateStatus.OVERDUE }
-                ?: TeamEstimateStatus.IN_PROGRESS
-            return estimate.copy(status = restored)
-        }
         return estimate
     }
 

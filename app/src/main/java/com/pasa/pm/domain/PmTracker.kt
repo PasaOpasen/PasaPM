@@ -210,7 +210,12 @@ class PmTracker {
             ?: throw PmException("Оценка не найдена.")
         val current = project.estimates.first { it.id == estimateId }
         ResplanRules.validateResult(status, result)
-        val storedResult = if (status == TeamEstimateStatus.RECEIVED) result else current.result
+        val storedResult = EstimateResult(
+            hours = result?.hours ?: current.result?.hours,
+            sprints = result?.sprints ?: current.result?.sprints,
+            people = result?.people ?: current.result?.people,
+            comment = (result?.comment ?: current.result?.comment).orEmpty(),
+        ).takeUnless { it.isEmpty }
         val openStatus = if (status == TeamEstimateStatus.OVERDUE) current.previousOpenStatus else status
         val draft = current.copy(
             status = status,

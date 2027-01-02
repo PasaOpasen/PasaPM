@@ -379,7 +379,8 @@ fun EstimateEditorSheet(
     }
     if (showPicker) {
         val pickerState = rememberDatePickerState(
-            initialSelectedDateMillis = deadlineAt?.let(DateFormats::startOfDay) ?: now,
+            initialSelectedDateMillis = deadlineAt?.let(DateFormats::datePickerUtcMillis)
+                ?: DateFormats.datePickerUtcMillis(now),
         )
         DatePickerDialog(
             onDismissRequest = { showPicker = false },

@@ -46,7 +46,7 @@ enum class HiringStatus(val label: String) {
     WAITING_TEST("Ожидание тестового"),
     INTERVIEW_2("Собеседование 2"),
     WAITING_FEEDBACK_2("Ожидание отзыва о собеседовании"),
-    APPROVAL("Согласование"),
+    APPROVAL("Согласование у лидера кластера"),
     ONBOARDING("Оформление"),
     ONBOARDING_FORM("Оформление на 1/100"),
     HIRED("Принят"),

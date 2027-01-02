@@ -102,7 +102,7 @@ object HiringRules {
             )
             HiringStatus.APPROVAL -> NextAction(
                 title = "Дождаться решения лидера кластера",
-                detail = "После согласования переведите кандидата в оформление.",
+                detail = "После согласования у лидера кластера переведите кандидата в оформление.",
             )
             HiringStatus.ONBOARDING -> NextAction(
                 title = "Начать оформление на 1/100",

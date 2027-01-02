@@ -49,11 +49,11 @@ class ResplanRulesTest {
     }
 
     @Test
-    fun extendedDeadlineRestoresPreviousStatus() {
+    fun overdueFlagStaysWhenDeadlineIsStillOpen() {
         val overdue = estimate(1, TeamEstimateStatus.OVERDUE, deadlineAt = 300)
             .copy(previousOpenStatus = TeamEstimateStatus.REQUEST_SENT)
         val updated = ResplanRules.applyDeadline(overdue, now = 200)
-        assertEquals(TeamEstimateStatus.REQUEST_SENT, updated.status)
+        assertEquals(TeamEstimateStatus.OVERDUE, updated.status)
     }
 
     @Test

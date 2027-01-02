@@ -121,6 +121,47 @@ class PmTrackerTest {
     }
 
     @Test
+    fun estimateCommentIsSavedBeforeResultIsReceived() {
+        val tracker = PmTracker()
+        val team = tracker.addTeam("Кредиты ФЛ")
+        val project = tracker.addProject("110", now = 10, teamIds = listOf(team.id))
+        val estimate = tracker.project(project.id).estimates.single()
+        tracker.updateEstimate(
+            estimate.id,
+            TeamEstimateStatus.IN_PROGRESS,
+            deadlineAt = null,
+            result = EstimateResult(comment = "команда считает"),
+            now = 12,
+        )
+        val stored = tracker.project(project.id).estimates.single()
+        assertEquals(TeamEstimateStatus.IN_PROGRESS, stored.status)
+        assertEquals("команда считает", stored.result?.comment)
+        assertTrue(tracker.historyFor(HistoryKind.PROJECT, project.id).any { it.message.contains("команда считает") })
+    }
+
+    @Test
+    fun rejectedCandidatesStayOutOfActiveHiringList() {
+        val tracker = PmTracker()
+        val active = tracker.addCandidate("Анна", CandidateGrade.MIDDLE, 1, "", now = 1)
+        val rejected = tracker.addCandidate("Иван", CandidateGrade.SENIOR, 1, "", now = 2)
+        tracker.changeCandidateStatus(
+            id = rejected.id,
+            status = HiringStatus.REJECTED,
+            rejectReason = "сам отказался",
+            interview1At = null,
+            interview2At = null,
+            now = 3,
+        )
+        val activeList = tracker.candidates().filterNot { it.status.isRejected }
+        val rejectedList = tracker.candidates().filter { it.status.isRejected }
+        assertEquals(listOf(active.id), activeList.map { it.id })
+        assertEquals("Иван", rejectedList.single().fullName)
+        assertEquals(CandidateGrade.SENIOR, rejectedList.single().grade)
+        assertEquals(3L, rejectedList.single().rejectedAt)
+        assertEquals("сам отказался", rejectedList.single().rejectReason)
+    }
+
+    @Test
     fun nextActionForEmptyProjectAsksToAddTeams() {
         val tracker = PmTracker()
         val project = tracker.addProject("300", now = 1)

@@ -235,7 +235,7 @@ fun PasaPmRoot(
             }
         },
     ) { padding ->
-        if (state.loading || snapshot == null) {
+        if (state.loading) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -244,6 +244,16 @@ fun PasaPmRoot(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text("Загружаю данные…")
+            }
+        } else if (snapshot == null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(state.message ?: "Не удалось прочитать сохранённые данные.")
             }
         } else {
             when (val current = screen) {
@@ -421,7 +431,9 @@ private fun HiringDashboard(
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(candidate.fullName, style = MaterialTheme.typography.titleMedium)
                         Text("Грейд: ${candidate.grade.label}")
-                        Text("Дата: ${DateFormats.formatDate(candidate.rejectedAt ?: candidate.resumeReceivedAt)}")
+                        Text(
+                            "Дата: ${candidate.rejectedAt?.let(DateFormats::formatDate) ?: "не указана"}",
+                        )
                         Text("Причина: ${candidate.rejectReason.ifBlank { "не указана" }}")
                         if (!candidate.platformSynced) PlatformSyncBadge()
                     }
